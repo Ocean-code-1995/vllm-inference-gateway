@@ -1,6 +1,7 @@
 """Probe the pinned upstream and relay its responses with bounded I/O."""
 
 import base64
+import logging
 from collections.abc import AsyncIterator
 from io import BytesIO
 
@@ -10,21 +11,26 @@ from PIL import Image
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from ..profiles.models import ModelServingProfile
+from ..profiles.models import ModelServingProfile, NvidiaModelServingProfile
+from ..observability.events import emit
+from .errors import upstream_reason
+from .stream_stats import StreamStats
 from .settings import GatewayTimeouts
 
 
 class UpstreamStream(StreamingResponse):
     """Own the upstream response until the downstream finishes or disconnects."""
 
-    def __init__(self, response: httpx.Response) -> None:
+    def __init__(self, response: httpx.Response, stats: StreamStats) -> None:
         """Forward SSE bytes as they arrive.
 
         Args:
             response: An open upstream response.
+            stats: Request-specific stream observer.
         Returns:
             None after binding the source stream.
         """
+        self.stats = stats
         self.upstream = response
         super().__init__(
             self.events(),
@@ -40,9 +46,13 @@ class UpstreamStream(StreamingResponse):
         """
         try:
             async for chunk in self.upstream.aiter_bytes():
+                self.stats.feed(chunk)
                 yield chunk
-        except httpx.HTTPError:
-            return
+            if self.stats.diagnostics.outcome is None:
+                self.stats.diagnostics.outcome = "incomplete_stream"
+        except httpx.HTTPError as exc:
+            self.stats.diagnostics.outcome = "upstream_interrupted"
+            self.stats.diagnostics.reason = upstream_reason(exc)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Close the upstream stream even on cancellation.
@@ -104,6 +114,8 @@ class Engine:
         self.timeouts = timeouts
         self.client = client
         self.profile = profile
+        self.target = "nvidia" if isinstance(profile, NvidiaModelServingProfile) else "apple"
+        self.last_ready: bool | None = None
         self.vision_verified = False
         self.available = False
 
@@ -125,6 +137,7 @@ class Engine:
         Returns:
             None after recording the latest result.
         """
+        reason = "model_not_ready"
         try:
             self.available = bool(await self.models())
             if not self.available:
@@ -137,9 +150,16 @@ class Engine:
                 response.raise_for_status()
                 self.vision_verified = bool(response.json()["choices"])
                 self.available = self.vision_verified
-        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        except (httpx.HTTPError, ValueError, TypeError, KeyError) as exc:
+            reason = upstream_reason(exc)
             self.available = False
             self.vision_verified = False
+
+        if self.available != self.last_ready:
+            emit("model_ready" if self.available else "model_unavailable",
+                 logging.INFO if self.available else logging.WARNING,
+                 model=self.profile.model, target=self.target, reason=None if self.available else reason)
+            self.last_ready = self.available
 
     async def monitor(self) -> None:
         """Run deployment probes independently of public requests.

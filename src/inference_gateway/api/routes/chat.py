@@ -1,19 +1,27 @@
 """JSON and incremental SSE chat completions."""
 
+import logging
+import json
+
 import anyio
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from ..errors import failure
+from ...observability.events import emit
+from ..errors import failure, upstream_reason
+from ..stream_stats import StreamStats
+from ..request_diagnostics import RequestDiagnostics
 from ..schemas.chat import ChatCompletionRequest
 from ..upstream import Engine, UpstreamStream
 
 router = APIRouter()
 
 
-async def validate_input(payload: ChatCompletionRequest, engine: Engine, rid: str) -> Response | None:
+async def validate_input(
+    payload: ChatCompletionRequest, engine: Engine, rid: str
+) -> Response | None:
     """Apply deployment limits before generation or tokenization.
 
     Args:
@@ -43,19 +51,31 @@ async def token_count(payload: ChatCompletionRequest, request: Request) -> Respo
         Prompt token count or a gateway error when counting is unavailable.
     """
     engine: Engine = request.app.state.engine
-    rid = request.state.request_id
+    details: RequestDiagnostics = request.state.diagnostics
+    rid = details.request_id
     error = await validate_input(payload, engine, rid)
     if error is not None:
+        details.reason = (
+            "deployment_validation_failed"
+            if error.status_code == 400
+            else "vision_not_ready"
+        )
         return error
-    body = payload.model_dump(include={"model", "messages", "chat_template_kwargs"}, exclude_none=True)
+    body = payload.model_dump(
+        include={"model", "messages", "chat_template_kwargs"}, exclude_none=True
+    )
     try:
-        result = await engine.client.post("/tokenize", json=body, headers={"x-request-id": rid})
+        result = await engine.client.post(
+            "/tokenize", json=body, headers={"x-request-id": rid}
+        )
         result.raise_for_status()
         count = result.json()["count"]
         if type(count) is int and count >= 0:
             return JSONResponse({"prompt_tokens": count})
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        pass
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        details.reason = upstream_reason(exc)
+    if details.reason is None:
+        details.reason = "invalid_upstream_response"
     return failure(503, "Token count unavailable.", rid)
 
 
@@ -71,10 +91,25 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
     """
     engine: Engine = request.app.state.engine
     client = engine.client
-    rid = request.state.request_id
+    details: RequestDiagnostics = request.state.diagnostics
+    rid = details.request_id
     error = await validate_input(payload, engine, rid)
     if error is not None:
+        details.reason = (
+            "deployment_validation_failed"
+            if error.status_code == 400
+            else "vision_not_ready"
+        )
         return error
+    details.stream = payload.stream
+    emit(
+        "chat_started",
+        logging.INFO,
+        request_id=rid,
+        target=details.target,
+        model=details.model,
+        stream=details.stream,
+    )
     outgoing = client.build_request(
         "POST",
         "/v1/chat/completions",
@@ -83,7 +118,8 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
     )
     try:
         response = await client.send(outgoing, stream=True)
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        details.reason = upstream_reason(exc)
         return failure(503, "Model unavailable.", rid)
     if (
         response.is_success
@@ -91,14 +127,32 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
         and response.headers.get("content-type", "").split(";")[0]
         == "text/event-stream"
     ):
-        return UpstreamStream(response)
+        return UpstreamStream(response, StreamStats(details))
     try:
         if response.is_success and not payload.stream:
-            return Response(await response.aread(), media_type="application/json")
+            raw = await response.aread()
+            try:
+                result = json.loads(raw)
+                usage = result.get("usage") if isinstance(result, dict) else None
+                count = (
+                    usage.get("completion_tokens") if isinstance(usage, dict) else None
+                )
+                if type(count) is int and count >= 0:
+                    details.output_tokens = count
+            except (ValueError, RecursionError):
+                details.reason = "invalid_upstream_response"
+                return failure(503, "Invalid model response.", rid)
+            return Response(raw, media_type="application/json")
+        details.reason = (
+            "upstream_http_error"
+            if not response.is_success
+            else "invalid_upstream_response"
+        )
         if response.status_code in {400, 413, 429}:
             return failure(response.status_code, "Model declined this request.", rid)
         return failure(503, "Model unavailable.", rid)
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
+        details.reason = upstream_reason(exc)
         return failure(503, "Model response interrupted.", rid)
     finally:
         with anyio.CancelScope(shield=True):

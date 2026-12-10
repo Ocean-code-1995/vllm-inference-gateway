@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException
 from ..profiles.models import ModelServingProfile, parse_profile
 from .admission import Admission
 from .auth import require_keys
+from ..observability.events import configure_events
 from .errors import RequestIdMiddleware, invalid, routing_error
 from .routes import chat, health, models
 from .settings import AdmissionLimits, GatewaySettings, GatewayTimeouts
@@ -40,6 +41,7 @@ def create_app(
     Returns:
         Configured FastAPI application.
     """
+    configure_events()
     engine = Engine(client, profile, timeouts)
 
     @asynccontextmanager
@@ -70,7 +72,7 @@ def create_app(
     app.add_middleware(Admission, keys=keys, limits=limits, timeouts=timeouts)
 
     # Starlette runs the last middleware added first, including on admission failures.
-    app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(RequestIdMiddleware, target=engine.target, model=profile.model)
     app.exception_handler(RequestValidationError)(invalid)
     app.exception_handler(HTTPException)(routing_error)
 
