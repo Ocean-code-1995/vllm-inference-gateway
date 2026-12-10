@@ -89,10 +89,11 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       archive/
         authenticated-gateway.md
         runtime-lifecycle.md
+        test-console.md
         typed-launch-profiles.md
-      test-console.md
     todos/
       gateway-and-console.md
+      live-nvidia-console.md
       model-startup-plan.md
   profiles/
     apple/

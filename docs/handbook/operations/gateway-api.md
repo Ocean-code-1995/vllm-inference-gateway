@@ -37,8 +37,18 @@ Each response carries `X-Request-ID`. Before streaming begins, gateway errors in
 
 ## Test a model in the browser
 
-On Apple Silicon, run `make console-build` with Node.js 24 and npm installed, then run `make start`. The NVIDIA gateway image builds the console during its Docker build. Open [Model Test Chat](http://127.0.0.1:8000/console/) and connect with a gateway key from `make -s key-issue`.
+Have a gateway key ready before startup. To issue one, run `make -s key-issue` and save the value. On Apple Silicon, build the console with Node.js 24 and npm (`make console-build`), then run `make start TARGET=apple`. The NVIDIA gateway image builds the console during its Docker build. Once the service reports ready, open [Model Test Chat](http://127.0.0.1:8000/console/), enter the key and click **Connect**.
 
-Choose an example or type a message. The counter shows prompt tokens against the deployment's context window and reserves 256 tokens for the reply. Stop keeps the visible reply for the next turn. New chat clears the conversation. Refreshing clears both the transcript and the key.
+Choose one of the four example cards to fill the draft, or type your own prompt. Click **Send** to run it. An image attachment control appears when the deployment advertises verified image input. The counter below the composer includes the conversation history, draft and chat template. If fewer than 256 tokens remain for a reply, shorten the draft or select **New chat**.
+
+Replies stream under the loaded model’s name. Code blocks and standalone JSON have a copy button. The badges beneath a completed reply show:
+
+| Badge | How to read it |
+| --- | --- |
+| First text | Seconds from sending the request until the browser receives its first visible text. |
+| Output tokens | Completion tokens reported by the runtime. Missing stream usage appears as unavailable. |
+| Tokens/s end-to-end | Output tokens divided by seconds from Send to stream completion, including the initial wait. Shown when the runtime reports usage. |
+
+**Stop** keeps the visible text for follow-up questions. Stopped and interrupted replies omit final usage and throughput. **New chat** clears the transcript and draft while keeping the connection. Refreshing or disconnecting clears the key and conversation.
 
 The authenticated `POST /gateway/v1/token-count` route accepts the chat request shape and returns `prompt_tokens` using the active engine's tokenizer and chat template.

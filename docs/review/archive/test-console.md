@@ -1,6 +1,6 @@
 # Plan for the TypeScript test console
 
-Proposed branch — `feat/test-console`. An operator should be able to send a prompt or supported image, see chunks arrive, stop generation, and distinguish a successful completion from a broken connection. The console will consume the [public gateway contract](../handbook/operations/gateway-api.md#public-api-contract).
+Accepted branch — `feat/test-console`. An operator should be able to send a prompt or supported image, see chunks arrive, stop generation, and distinguish a successful completion from a broken connection. The console will consume the [public gateway contract](../../handbook/operations/gateway-api.md#public-api-contract).
 
 ## Review the existing UI first
 
@@ -36,6 +36,6 @@ The 28 Python tests and four Chromium fixture tests passed. The strict TypeScrip
 
 For the reply metrics check, Chromium sent “Name three planets in a single sentence.” to the same Qwen deployment on the M4. The stream reported 19 completion tokens and the UI showed first text in 1.36 s, 19 output tokens and 13.0 tokens/s end-to-end. All five browser fixture tests and 28 Python tests passed.
 
-## Pending live NVIDIA test
+## Acceptance
 
-On a CUDA host, start the NVIDIA deployment and send a streamed completion from the console. Check that the reply arrives incrementally and that its output-token badge matches the final stream usage. Then send two concurrent chat requests with distinct prompts and verify each stream ends with its own reply and `[DONE]`. Record the GPU, driver, runtime version, model revision and prompts when the test is run.
+Accepted on 2026-12-10. The [operator handbook](../../handbook/operations/gateway-api.md#test-a-model-in-the-browser) covers console access, session behavior and per-reply metrics. The [live NVIDIA console test](../../todos/live-nvidia-console.md) remains open.

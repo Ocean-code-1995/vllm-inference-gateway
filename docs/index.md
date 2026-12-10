@@ -4,6 +4,7 @@
 | --- | --- |
 | How do I start a model or recover a deployment? | [Startup guide](handbook/operations/startup.md) |
 | How do I call the gateway or interpret a streamed response? | [Gateway API](handbook/operations/gateway-api.md#public-api-contract) |
+| How do I test a model in the browser and read its metrics? | [Model Test Chat](handbook/operations/gateway-api.md#test-a-model-in-the-browser) |
 | Where does a change belong? | [Repository structure](handbook/development/repository-structure.md) |
 | What vLLM concepts should I learn? | [Concepts video](handbook/development/vllm-concepts.md) |
 | What are we planning or still verifying? | [To-dos](todos/) |
