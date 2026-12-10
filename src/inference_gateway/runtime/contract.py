@@ -3,7 +3,7 @@
 import hashlib
 import json
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypedDict
 
@@ -21,6 +21,8 @@ class Service:
     logs: str
     base_url: str = "http://127.0.0.1:8000"
     follow_logs: tuple[str, ...] = ()
+    follow_env: dict[str, str] | None = field(default=None, repr=False, compare=False)
+    log_file_labels: dict[str, str] = field(default_factory=dict)
 
 
 class Runtime(Protocol):

@@ -1,6 +1,5 @@
 """Authenticate and bound requests before FastAPI reads or parses their bodies."""
 
-import logging
 import time
 from collections import deque
 from pathlib import Path
@@ -11,9 +10,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import authenticate
 from .errors import failure
+from .request_diagnostics import RequestDiagnostics
 from .settings import AdmissionLimits, GatewayTimeouts
 
-logger = logging.getLogger("uvicorn.error")
+
 
 
 class Admission:
@@ -57,7 +57,8 @@ class Admission:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        rid = scope["state"]["request_id"]
+        diagnostics: RequestDiagnostics = scope["state"]["diagnostics"]
+        rid = diagnostics.request_id
         if scope["path"] in {"/healthz", "/readyz"} or (
             scope["method"] in {"GET", "HEAD"} and (scope["path"] == "/console" or scope["path"].startswith("/console/"))
         ):
@@ -81,12 +82,14 @@ class Admission:
         if len(starts) >= self.limits.requests_per_minute or (
             chat and self.active.get(key, 0) >= self.limits.concurrent_chats
         ):
+            diagnostics.reason = (
+                "rate_limit" if len(starts) >= self.limits.requests_per_minute else "concurrency_limit"
+            )
             await failure(429, "Client admission limit reached.", rid)(
                 scope, receive, send
             )
             return
         starts.append(now)
-        logger.info("gateway request_id=%s key_id=%s", rid, key)
         if not chat:
             await self.app(scope, receive, send)
             return
@@ -109,12 +112,14 @@ class Admission:
         Returns:
             None after dispatch or rejection.
         """
+        diagnostics: RequestDiagnostics = scope["state"]["diagnostics"]
         body = bytearray()
         try:
             with anyio.fail_after(self.timeouts.receive_body):
                 while True:
                     event = await receive()
                     if event["type"] == "http.disconnect":
+                        diagnostics.disconnected()
                         return
                     chunk = event.get("body", b"")
                     if len(body) + len(chunk) > self.limits.body_bytes:
@@ -154,6 +159,7 @@ class Admission:
                 """
                 while (await receive())["type"] != "http.disconnect":
                     pass
+                diagnostics.disconnected()
                 group.cancel_scope.cancel()
 
             group.start_soon(monitor)

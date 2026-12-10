@@ -1,6 +1,10 @@
 """Gateway error responses and request correlation."""
 
+import logging
+import traceback
 import uuid
+
+import httpx
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -8,6 +12,28 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from ..observability.events import emit
+from .request_diagnostics import RequestDiagnostics
+
+
+def upstream_reason(exc: Exception) -> str:
+    """Classify an upstream failure without including response content.
+
+    Args:
+        exc: Transport, response status or decoding failure.
+    Returns:
+        A stable diagnostic category.
+    """
+    if isinstance(exc, httpx.TimeoutException):
+        return "upstream_timeout"
+    if isinstance(exc, httpx.ConnectError):
+        return "upstream_connect_error"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return "upstream_http_error"
+    if isinstance(exc, httpx.HTTPError):
+        return "upstream_transport_error"
+    return "invalid_upstream_response"
 
 
 def failure(status: int, message: str, request_id: str) -> JSONResponse:
@@ -62,15 +88,19 @@ async def routing_error(request: Request, exc: HTTPException) -> Response:
 class RequestIdMiddleware:
     """Assign one correlation ID to each HTTP request and its response."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, target: str, model: str) -> None:
         """Wrap the gateway.
 
         Args:
             app: Downstream application.
+            target: Deployment runtime name.
+            model: Configured model alias.
         Returns:
             None after initialization.
         """
         self.app = app
+        self.target = target
+        self.model = model
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Attach correlation metadata before authentication and routing.
@@ -88,6 +118,12 @@ class RequestIdMiddleware:
         rid = uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = rid
 
+        path = scope["path"]
+        chat = path == "/v1/chat/completions" and scope["method"] == "POST"
+        diagnostics = RequestDiagnostics(rid, self.target, self.model)
+        scope["state"]["diagnostics"] = diagnostics
+        status: int | None = None
+
         async def respond(event: Message) -> None:
             """Attach correlation metadata to response headers.
 
@@ -96,8 +132,90 @@ class RequestIdMiddleware:
             Returns:
                 None after forwarding the event.
             """
+            nonlocal status
             if event["type"] == "http.response.start":
+                status = event["status"]
                 MutableHeaders(scope=event)["x-request-id"] = rid
-            await send(event)
+            try:
+                await send(event)
+            except OSError:
+                diagnostics.disconnected()
+                raise
+            if event["type"] == "http.response.body" and not event.get("more_body"):
+                diagnostics.response_sent = True
 
-        await self.app(scope, receive, respond)
+        try:
+            await self.app(scope, receive, respond)
+        except Exception as exc:
+            if diagnostics.outcome == "client_disconnected":
+                return
+            diagnostics.outcome = "internal_error"
+            diagnostics.reason = type(exc).__name__
+            diagnostics.stack = " > ".join(
+                f"{frame.name}:{frame.lineno}"
+                for frame in traceback.extract_tb(exc.__traceback__)[-12:]
+            )
+            if status is not None:
+                # The HTTP status is committed. Let the server close the transport.
+                raise RuntimeError(
+                    f"Gateway response interrupted (request_id={rid})"
+                ) from None
+            await failure(500, "Internal gateway error.", rid)(scope, receive, respond)
+        finally:
+            code = status or 0
+            route = getattr(scope.get("route"), "path", None)
+            route = route or (
+                path
+                if path
+                in {
+                    "/v1/chat/completions",
+                    "/gateway/v1/token-count",
+                    "/v1/models",
+                    "/readyz",
+                    "/healthz",
+                }
+                else "unmatched"
+            )
+            default = "completed" if diagnostics.response_sent else "interrupted"
+            if code >= 500:
+                default = "failed"
+            elif code >= 400:
+                default = "rejected"
+            outcome = diagnostics.outcome or default
+            severity = logging.INFO if chat else logging.DEBUG
+            if (
+                outcome
+                in {"internal_error", "upstream_interrupted", "incomplete_stream"}
+                or code >= 500
+            ):
+                severity = logging.ERROR
+            elif code >= 400:
+                severity = logging.WARNING
+            if path in {"/healthz", "/readyz"} and outcome != "internal_error":
+                severity = logging.DEBUG
+            reasons = {
+                400: "invalid_request",
+                401: "invalid_key",
+                404: "not_found",
+                408: "body_timeout",
+                413: "body_too_large",
+                503: "model_unavailable",
+            }
+            if diagnostics.reason is None:
+                diagnostics.reason = reasons.get(code)
+            emit(
+                "chat_finished" if chat else "request_finished",
+                severity,
+                request_id=rid,
+                target=diagnostics.target,
+                model=diagnostics.model,
+                stream=diagnostics.stream,
+                first_text_ms=diagnostics.first_text_ms,
+                output_tokens=diagnostics.output_tokens,
+                reason=diagnostics.reason,
+                stack=diagnostics.stack,
+                route=route,
+                outcome=outcome,
+                status=status,
+                duration_ms=diagnostics.elapsed_ms(),
+            )

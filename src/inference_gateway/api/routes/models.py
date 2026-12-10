@@ -4,7 +4,8 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..errors import failure
+from ..request_diagnostics import RequestDiagnostics
+from ..errors import failure, upstream_reason
 from ..upstream import Engine
 
 router = APIRouter()
@@ -24,8 +25,9 @@ async def models(request: Request) -> Response:
         cards = await engine.models()
         if cards:
             return JSONResponse({"object": "list", "data": cards})
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        pass
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        diagnostics: RequestDiagnostics = request.state.diagnostics
+        diagnostics.reason = upstream_reason(exc)
     return failure(503, "Model unavailable.", request.state.request_id)
 
 

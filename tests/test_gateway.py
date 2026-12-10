@@ -3,6 +3,7 @@
 import asyncio
 import json
 import tempfile
+from unittest.mock import patch
 import unittest
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -10,6 +11,9 @@ from pathlib import Path
 import httpx
 from starlette.types import Message
 
+from inference_gateway.observability.terminal import render
+from inference_gateway.api.request_diagnostics import RequestDiagnostics
+from inference_gateway.api.stream_stats import StreamStats
 from inference_gateway.api.app import create_app
 from inference_gateway.api.auth import issue, require_keys, revoke
 from inference_gateway.api.settings import AdmissionLimits, GatewayTimeouts
@@ -305,6 +309,56 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.content, b"data: partial\n\n")
 
+    async def test_disconnect_after_done_preserves_completed_log(self) -> None:
+        """Disconnect after receiving DONE but before the final ASGI body event.
+
+        Returns:
+            None once the gateway records exactly one completed outcome.
+        """
+        requests: asyncio.Queue[Message] = asyncio.Queue()
+        requests.put_nowait(
+            {
+                "type": "http.request",
+                "body": json.dumps({**self.payload, "stream": True}).encode(),
+            }
+        )
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/chat/completions",
+            "scheme": "http",
+            "query_string": b"",
+            "headers": [
+                (b"authorization", self.headers["authorization"].encode()),
+                (b"content-type", b"application/json"),
+            ],
+        }
+        self.delayed.finish.set()
+        done_received = asyncio.Event()
+
+        async def send(event: Message) -> None:
+            """Deliver DONE and let the admission monitor process the disconnect.
+
+            Args:
+                event: Outgoing ASGI response event.
+            Returns:
+                None for preceding events. The disconnect cancels the DONE send.
+            """
+            if b"[DONE]" in event.get("body", b""):
+                done_received.set()
+                requests.put_nowait({"type": "http.disconnect"})
+                await asyncio.Event().wait()
+
+        with self.assertLogs("inference_gateway.events") as captured:
+            await asyncio.wait_for(self.app(scope, requests.get, send), 2)
+        self.assertTrue(done_received.is_set())
+        self.assertTrue(self.delayed.closed.is_set())
+        records = [json.loads(record.getMessage()) for record in captured.records]
+        self.assertEqual(
+            [r["outcome"] for r in records if r["event"] == "chat_finished"],
+            ["completed"],
+        )
+
     async def test_rate_and_concurrency(self) -> None:
         """Bound each client's active requests and rolling request count.
 
@@ -325,11 +379,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.01)
         self.assertEqual(len(self.calls), 2)
+        with self.assertLogs("inference_gateway.events", level="WARNING") as rejected:
+            response = await self.client.post(
+                route, json=self.payload, headers=self.headers
+            )
+        self.assertEqual(response.status_code, 429)
         self.assertEqual(
-            (
-                await self.client.post(route, json=self.payload, headers=self.headers)
-            ).status_code,
-            429,
+            json.loads(rejected.records[0].getMessage())["reason"], "concurrency_limit"
         )
         self.delayed.finish.set()
         for result in await asyncio.gather(*streams):
@@ -353,8 +409,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 (await self.client.get("/v1/models", headers=self.headers)).status_code,
                 200,
             )
+        with self.assertLogs("inference_gateway.events", level="WARNING") as limited:
+            response = await self.client.get("/v1/models", headers=self.headers)
+        self.assertEqual(response.status_code, 429)
         self.assertEqual(
-            (await self.client.get("/v1/models", headers=self.headers)).status_code, 429
+            json.loads(limited.records[0].getMessage())["reason"], "rate_limit"
         )
         other = {"Authorization": "Bearer " + issue(self.keys)}
         self.assertEqual(
@@ -431,6 +490,78 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             200,
         )
 
+    def test_fragmented_usage_and_terminal_format(self) -> None:
+        """Observe fragmented frames and render severity only in color mode.
+
+        Returns:
+            None once the metrics and terminal output match expectations.
+        """
+        diagnostics = RequestDiagnostics("test-id", "apple", self.alias)
+        observer = StreamStats(diagnostics)
+        wire = (
+            b'data: {"choices":[{"delta":{"content":"hi"}}]}\r\n\r\n'
+            b'data: {"usage":{"completion_tokens":9}}\r\n\r\ndata: [DONE]\r\n\r\n'
+        )
+        for byte in wire:
+            observer.feed(bytes([byte]))
+        self.assertEqual(diagnostics.outcome, "completed")
+        self.assertEqual(diagnostics.output_tokens, 9)
+        self.assertIsNotNone(diagnostics.first_text_ms)
+        line = json.dumps(
+            {"service": "inference_gateway", "event": "model_ready", "level": "INFO"}
+        )
+        self.assertIn("\x1b[32m", render(line, True))
+        self.assertNotIn("\x1b", render(line, False))
+        self.assertEqual(render("engine started", True), "engine started")
+
+    async def test_one_safe_final_event_per_request(self) -> None:
+        """Exercise rejected, interrupted, successful and unexpected outcomes.
+
+        Returns:
+            None after checking safe terminal fields and public responses.
+        """
+        route = "/v1/chat/completions"
+        self.payload["messages"] = [{"role": "user", "content": "secret prompt marker"}]
+        with self.assertLogs("inference_gateway.events") as captured:
+            invalid = await self.client.post(
+                route, headers={"Authorization": "Bearer private-marker"}
+            )
+            self.incomplete = True
+            broken = await self.client.post(
+                route, json={**self.payload, "stream": True}, headers=self.headers
+            )
+            success = await self.client.post(
+                route, json=self.payload, headers=self.headers
+            )
+            with patch.object(
+                self.app.state.engine.client,
+                "send",
+                side_effect=RuntimeError("secret exception marker"),
+            ):
+                failure = await self.client.post(
+                    route, json=self.payload, headers=self.headers
+                )
+        records = [json.loads(r.getMessage()) for r in captured.records]
+        finals = [r for r in records if r["event"] == "chat_finished"]
+        self.assertEqual(
+            [r["request_id"] for r in finals],
+            [r.headers["x-request-id"] for r in (invalid, broken, success, failure)],
+        )
+        self.assertEqual(
+            [r["outcome"] for r in finals],
+            ["rejected", "incomplete_stream", "completed", "internal_error"],
+        )
+        self.assertIn("stack", finals[-1])
+        self.assertEqual(failure.status_code, 500)
+        for value in (
+            self.token,
+            "secret prompt marker",
+            "private-marker",
+            "secret exception marker",
+        ):
+            self.assertNotIn(value, str(records))
+            self.assertNotIn(value, failure.text)
+
     async def test_custom_gateway_policy(self) -> None:
         """Apply nondefault operational settings through the HTTP boundary.
 
@@ -465,10 +596,14 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         route = "/gateway/v1/token-count"
         payload = {**self.payload, "chat_template_kwargs": {"enable_thinking": False}}
         self.assertEqual((await self.client.post(route, json=payload)).status_code, 401)
-        invalid = await self.client.post(route, json=vision_probe(self.alias), headers=self.headers)
+        invalid = await self.client.post(
+            route, json=vision_probe(self.alias), headers=self.headers
+        )
         self.assertEqual(invalid.status_code, 400)
         self.assertFalse(self.calls)
-        result = await self.client.post(route, json={**payload, "max_tokens": 256}, headers=self.headers)
+        result = await self.client.post(
+            route, json={**payload, "max_tokens": 256}, headers=self.headers
+        )
         self.assertEqual(result.json(), {"prompt_tokens": 2})
         self.assertEqual(self.calls[-1].url.path, "/tokenize")
         self.assertEqual(json.loads(self.calls[-1].content), payload)
