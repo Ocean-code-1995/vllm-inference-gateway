@@ -263,7 +263,12 @@ def deploy(target, profile, cache, model_dir, executable, timeout):
             run(["launchctl", "kickstart", f"{DOMAIN}/{LABEL}"])
 
         def alive():
-            return "state = running" in apple_loaded()
+            status = apple_loaded()
+            # bootstrap returns while launchd is preparing the first spawn.
+            return (
+                "state = running" in status
+                or "last exit code = (never exited)" in status
+            )
 
         logs = f"tail {logfile}"
     print(f"Waiting for {profile['model']} on 127.0.0.1:8000. Logs: {logs}", flush=True)

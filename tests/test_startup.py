@@ -171,6 +171,24 @@ class StartupTests(unittest.TestCase):
             serving.deploy("apple", self.profile, self.root, self.root, "/python", 1)
         self.assertFalse((start.STATE / "apple/last-good.yaml").exists())
 
+    def test_apple_waits_for_first_spawn(self):
+        with (
+            patch.object(
+                serving,
+                "apple_loaded",
+                side_effect=[
+                    "",
+                    "state = spawn scheduled\nlast exit code = (never exited)",
+                    "state = running",
+                ],
+            ),
+            patch.object(serving, "port_free"),
+            patch.object(serving, "run"),
+            patch("time.sleep"),
+            patch.object(serving, "ready", side_effect=[False, True]),
+        ):
+            serving.deploy("apple", self.profile, self.root, self.root, "/python", 5)
+
     def test_confirmed_healthy_profile_can_be_restored(self):
         with (
             patch.object(
