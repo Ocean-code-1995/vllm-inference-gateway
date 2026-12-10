@@ -1,0 +1,42 @@
+# Start a local model
+
+Install Make, uv, and Python 3.10 or later. Run the launcher on the machine that owns the GPU.
+
+| Target | Runtime prerequisites |
+| --- | --- |
+| NVIDIA | Linux, a supported NVIDIA GPU and driver, NVIDIA Container Toolkit, Docker, and Docker Compose with GPU support. The Compose file pins the multi-architecture vLLM 0.34.0 image by digest. |
+| Apple | Apple Silicon, macOS 15 or later, a logged-in GUI session for launchd, and a native vllm-metal 0.34.0 environment. Set `VLLM_METAL_PYTHON` to that environment's Python if the launcher cannot find it beside `vllm`. See the [release installation guide](https://github.com/vllm-project/vllm-metal/blob/v0.34.0/docs/installation.md). |
+
+Run `make start` to detect the local target. Use `make start TARGET=nvidia` or `make start TARGET=apple` to select it explicitly.
+
+On first use, the bundled profile has no model selected. Choose **Configure a model**, enter its Hugging Face ID and revision, and choose text or text-and-image inputs. A branch or tag is resolved to a commit before confirmation. The launcher supports flat safetensors repositories with standard tokenizer and processor assets. For gated checkpoints, authenticate with Hugging Face or supply `HF_TOKEN` to the launcher. Keep secrets out of YAML.
+
+Review the profile, context limit, image limit when applicable, and weight download estimate. **Save and start** persists your choices in `profiles/<target>/local.yaml` after runtime preflight. Cancel leaves the running deployment and saved profile alone. The hardware-specific context and memory values are starting points. Measure them on your hardware before adopting them for production.
+
+The launcher fetches the selected snapshot into the Hugging Face Hub cache and starts inference from the local files. Configure `HF_HUB_CACHE` to choose another persistent cache location. Metadata lookup can contact the Hub before confirmation. Image profiles check model metadata and send a small inline image through the running endpoint before reporting ready. Video and audio inputs have a zero per-request limit.
+
+## Unattended operation
+
+Copy a working local profile to `profiles/<target>/production.yaml` and review it before committing. Then run:
+
+```sh
+make start TARGET=nvidia PROFILE=production NON_INTERACTIVE=1
+```
+
+For a longer model-loading deadline, use the same launcher directly:
+
+```sh
+uv run --locked python scripts/start.py --target nvidia --profile production --non-interactive --timeout 1200
+```
+
+The service binds to loopback on port 8000. Query `http://127.0.0.1:8000/v1/models` for the served name, then use it in a request to `/v1/chat/completions`. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
+
+Run `make smoke-stream` against the running server to discover its first advertised model and send a streamed chat request. The check prints the response and passes when it receives multiple content chunks and the final `[DONE]` event.
+
+## Recover or stop
+
+The last profile that passed readiness is stored in `.gateway/<target>/last-good.yaml`. After a failed rollout, copy that file to `profiles/<target>/recovery.yaml` and start with `PROFILE=recovery`. After a successful profile change, the prior successful profile is available in `previous.yaml` in the same state directory. Keep the model cache between runs.
+
+To stop NVIDIA serving, run `docker stop` with the inference container ID printed by the launcher. On Apple, use `launchctl list` to find the running gateway label, then run `launchctl bootout "gui/$(id -u)/<label>"` with that label. Starting again uses the selected profile and cached weights.
+
+Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](model-startup-plan.md).
