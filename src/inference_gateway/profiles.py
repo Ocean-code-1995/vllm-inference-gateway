@@ -10,9 +10,10 @@ from typing import Any, Literal, TypeVar, overload
 import yaml
 from huggingface_hub import DryRunFileInfo, HfApi, hf_hub_download, snapshot_download
 from huggingface_hub.utils import validate_repo_id
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 
-Profile = dict[str, Any]  # Decoded YAML, validated before launch.
+ProfileSettings = dict[str, Any]  # Untrusted YAML and interactive editor input.
 Default = TypeVar("Default")
 
 
@@ -55,7 +56,7 @@ def save_yaml(path: Path, value: object) -> None:
     write_atomic(path, yaml.safe_dump(value, sort_keys=False).encode())
 
 
-def read_profile(directory: Path, name: str | None) -> tuple[Path, Profile]:
+def read_profile(directory: Path, name: str | None) -> tuple[Path, ProfileSettings]:
     """Resolve and load a profile for one hardware target.
 
     Args:
@@ -84,45 +85,84 @@ def read_profile(directory: Path, name: str | None) -> tuple[Path, Profile]:
     return path, data
 
 
-def validate(profile: Profile, target: str) -> None:
-    """Check that a profile can be passed to the selected runtime.
+class ModelServingProfile(BaseModel):
+    """Pinned checkpoint and serving limits shared by the local runtimes."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+
+    model: str
+    revision: str = Field(min_length=40, max_length=40, pattern=r"^[a-f0-9]{40}$")
+    inputs: Literal["text", "text-image"]
+    max_model_len: int = Field(alias="max-model-len", gt=0)
+    # Legacy text profiles may carry an unused value of any YAML type.
+    images_per_request: object = Field(
+        default=None, alias="images-per-request", validate_default=True
+    )
+
+    @field_validator("model")
+    @classmethod
+    def validate_model_id(cls, value: str) -> str:
+        """Check Hub repository naming rules.
+
+        Args:
+            value: Hugging Face model identifier.
+        Returns:
+            The original repository identifier.
+        """
+        validate_repo_id(value)
+        return value
+
+    @field_validator("images_per_request")
+    @classmethod
+    def validate_image_limit(cls, value: object, info: ValidationInfo) -> object:
+        """Require a positive integer when the runtime accepts images.
+
+        Args:
+            value: Supplied image limit, or None when absent.
+            info: Previously validated fields, including input modality.
+        Returns:
+            The original value for lossless YAML serialization.
+        """
+        if info.data.get("inputs") == "text-image" and (
+            type(value) is not int or value <= 0
+        ):
+            raise ValueError("images-per-request must be a positive integer.")
+        return value
+
+    def yaml_settings(self) -> ProfileSettings:
+        """Serialize the operator-facing settings.
+
+        Returns:
+            The supplied YAML keys and values, using their original aliases.
+        """
+        return self.model_dump(by_alias=True, exclude_unset=True)
+
+
+class NvidiaModelServingProfile(ModelServingProfile):
+    """Serving profile with the required CUDA memory budget."""
+
+    gpu_memory_utilization: int | float = Field(
+        alias="gpu-memory-utilization", gt=0, le=1
+    )
+
+
+def validate(profile: ProfileSettings, target: str) -> ModelServingProfile:
+    """Construct a serving profile for the selected runtime.
 
     Args:
-        profile: Validated or editable gateway settings keyed by their YAML names.
-        target: Selected local runtime, either apple or nvidia.
-
+        profile: Decoded YAML or complete editor settings.
+        target: Selected hardware target.
     Returns:
-        None on success. Invalid settings raise a validation error.
+        Validated settings retaining the original YAML scalar types.
     """
-    allowed = {"model", "revision", "inputs", "max-model-len", "images-per-request"}
     if target == "nvidia":
-        allowed.add("gpu-memory-utilization")
-    unknown = profile.keys() - allowed
-    if unknown:
-        raise ValueError(f"Unknown settings for {target}: {unknown}")
-    validate_repo_id(profile["model"])
-    if not isinstance(profile.get("revision"), str) or not re.fullmatch(
-        r"[a-f0-9]{40}", profile["revision"]
-    ):
-        raise ValueError("Specify a full 40-character Hugging Face model commit SHA.")
-    if profile.get("inputs") not in ("text", "text-image"):
-        raise ValueError("Choose text or text-image inputs.")
-    for key in ["max-model-len"] + (
-        ["images-per-request"] if profile["inputs"] == "text-image" else []
-    ):
-        if type(profile.get(key)) is not int or profile[key] <= 0:
-            raise ValueError(f"{key} must be a positive integer.")
-    if target == "nvidia":
-        fraction = profile.get("gpu-memory-utilization")
-        if (
-            isinstance(fraction, bool)
-            or not isinstance(fraction, (int, float))
-            or not 0 < fraction <= 1
-        ):
-            raise ValueError("gpu-memory-utilization must be in (0, 1].")
+        return NvidiaModelServingProfile.model_validate(profile)
+    if target == "apple":
+        return ModelServingProfile.model_validate(profile)
+    raise ValueError(f"Unknown runtime target: {target}")
 
 
-def edit(profile: Profile, target: str) -> Profile:
+def edit(profile: ProfileSettings, target: str) -> ModelServingProfile:
     """Prompt for model settings and resolve the revision to a commit.
 
     Args:
@@ -174,8 +214,7 @@ def edit(profile: Profile, target: str) -> Profile:
         result["gpu-memory-utilization"] = float(
             ask("GPU memory fraction", profile.get("gpu-memory-utilization", 0.85))
         )
-    validate(result, target)
-    return result
+    return validate(result, target)
 
 
 # Support flat safetensors checkpoints. Use the same selection for preview and download.
@@ -194,7 +233,7 @@ EXCLUDE = ["*/*", "*.bin", "optimizer*"]
 
 @overload
 def snapshot(
-    profile: Profile, cache: Path, *, dry_run: Literal[True], **kwargs: Any
+    profile: ModelServingProfile, cache: Path, *, dry_run: Literal[True], **kwargs: Any
 ) -> list[DryRunFileInfo]:
     """Resolve the pinned files selected for this launch.
 
@@ -212,7 +251,11 @@ def snapshot(
 
 @overload
 def snapshot(
-    profile: Profile, cache: Path, *, dry_run: Literal[False] = False, **kwargs: Any
+    profile: ModelServingProfile,
+    cache: Path,
+    *,
+    dry_run: Literal[False] = False,
+    **kwargs: Any,
 ) -> str:
     """Resolve the pinned files selected for this launch.
 
@@ -229,7 +272,7 @@ def snapshot(
 
 
 def snapshot(
-    profile: Profile, cache: Path, **kwargs: Any
+    profile: ModelServingProfile, cache: Path, **kwargs: Any
 ) -> str | list[DryRunFileInfo]:
     """Select the same checkpoint artifacts for preview and download.
 
@@ -242,8 +285,8 @@ def snapshot(
         The snapshot directory, or per-file metadata for a dry run.
     """
     return snapshot_download(
-        profile["model"],
-        revision=profile["revision"],
+        profile.model,
+        revision=profile.revision,
         cache_dir=cache,
         allow_patterns=PATTERNS,
         ignore_patterns=EXCLUDE,
@@ -251,11 +294,13 @@ def snapshot(
     )
 
 
-def cached_files(profile: Profile, cache: Path, manifest: Path) -> Path | None:
+def cached_files(
+    profile: ModelServingProfile, cache: Path, manifest: Path
+) -> Path | None:
     """Check cached snapshot files against a recorded manifest.
 
     Args:
-        profile: Validated or editable gateway settings keyed by their YAML names.
+        profile: Validated model serving settings.
         cache: Directory containing the Hugging Face Hub cache.
         manifest: Path to the saved list of expected filenames and byte sizes.
 
@@ -275,12 +320,12 @@ def cached_files(profile: Profile, cache: Path, manifest: Path) -> Path | None:
 
 
 def preview(
-    profile: Profile, cache: Path, manifest: Path
+    profile: ModelServingProfile, cache: Path, manifest: Path
 ) -> tuple[str, list[tuple[str, int]] | None]:
     """Estimate the remaining weight download without fetching weights.
 
     Args:
-        profile: Validated or editable gateway settings keyed by their YAML names.
+        profile: Validated model serving settings.
         cache: Directory containing the Hugging Face Hub cache.
         manifest: Path to the saved list of expected filenames and byte sizes.
 
@@ -316,29 +361,31 @@ def preview(
     ]
 
 
-def check_vision(profile: Profile, cache: Path, target: str) -> None:
+def check_vision(profile: ModelServingProfile, cache: Path, target: str) -> None:
     """Check pinned checkpoint metadata for recognized vision capabilities.
 
     Args:
-        profile: Validated or editable gateway settings keyed by their YAML names.
+        profile: Validated model serving settings.
         cache: Directory containing the Hugging Face Hub cache.
         target: Selected local runtime, either apple or nvidia.
 
     Returns:
         None for text inputs or compatible metadata. Unsupported configurations raise ValueError.
     """
-    if profile["inputs"] != "text-image":
+    if profile.inputs != "text-image":
         return
-    args = {
-        "repo_id": profile["model"],
-        "filename": "config.json",
-        "revision": profile["revision"],
-        "cache_dir": cache,
-    }
     try:
-        config_path = hf_hub_download(**args, local_files_only=True)
+        config_path = hf_hub_download(
+            profile.model,
+            "config.json",
+            revision=profile.revision,
+            cache_dir=cache,
+            local_files_only=True,
+        )
     except OSError:
-        config_path = hf_hub_download(**args)
+        config_path = hf_hub_download(
+            profile.model, "config.json", revision=profile.revision, cache_dir=cache
+        )
     config = json.loads(Path(config_path).read_text())
     if not any(
         key in config

@@ -1,0 +1,106 @@
+[
+  {
+    "target": "apple",
+    "profile": {
+      "model": "org/checkpoint",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "inputs": "text",
+      "max-model-len": 256
+    },
+    "engine": {
+      "model": "/cache/snapshot",
+      "served-model-name": [
+        "org/checkpoint"
+      ],
+      "host": "127.0.0.1",
+      "port": 8000,
+      "max-model-len": 256,
+      "limit-mm-per-prompt": {
+        "image": 0,
+        "video": 0,
+        "audio": 0
+      },
+      "language-model-only": true
+    },
+    "digest": "702f5c4df880a34b10be7b45fd87ed361950fa04a160236efe461d5987235d62"
+  },
+  {
+    "target": "apple",
+    "profile": {
+      "model": "org/checkpoint",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "inputs": "text-image",
+      "max-model-len": 256,
+      "images-per-request": 2
+    },
+    "engine": {
+      "model": "/cache/snapshot",
+      "served-model-name": [
+        "org/checkpoint"
+      ],
+      "host": "127.0.0.1",
+      "port": 8000,
+      "max-model-len": 256,
+      "limit-mm-per-prompt": {
+        "image": 2,
+        "video": 0,
+        "audio": 0
+      }
+    },
+    "digest": "0e5ae473a28d542c6e6b546b9e6a48e7e542142accc730f0aef28ca493ca9897"
+  },
+  {
+    "target": "nvidia",
+    "profile": {
+      "model": "org/checkpoint",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "inputs": "text",
+      "max-model-len": 256,
+      "gpu-memory-utilization": 1
+    },
+    "engine": {
+      "model": "/cache/snapshot",
+      "served-model-name": [
+        "org/checkpoint"
+      ],
+      "host": "0.0.0.0",
+      "port": 8000,
+      "max-model-len": 256,
+      "limit-mm-per-prompt": {
+        "image": 0,
+        "video": 0,
+        "audio": 0
+      },
+      "language-model-only": true,
+      "gpu-memory-utilization": 1
+    },
+    "digest": "d7a5de44ddb98cfbc0c4d30d398390ed427c00773aa5d464860d7e2d1a87de05"
+  },
+  {
+    "target": "nvidia",
+    "profile": {
+      "model": "org/checkpoint",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "inputs": "text",
+      "max-model-len": 256,
+      "gpu-memory-utilization": 1.0
+    },
+    "engine": {
+      "model": "/cache/snapshot",
+      "served-model-name": [
+        "org/checkpoint"
+      ],
+      "host": "0.0.0.0",
+      "port": 8000,
+      "max-model-len": 256,
+      "limit-mm-per-prompt": {
+        "image": 0,
+        "video": 0,
+        "audio": 0
+      },
+      "language-model-only": true,
+      "gpu-memory-utilization": 1.0
+    },
+    "digest": "15a2cb493e736c4c5351b0a0c7b424d65e2b3f6f437d746e8ff02f9c9b1d018b"
+  }
+]

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from inference_gateway.profiles import Profile, save_yaml, write_atomic
+from inference_gateway.profiles import ModelServingProfile, save_yaml, write_atomic
 from inference_gateway.runtime.contract import Runtime
 
 
@@ -93,7 +93,7 @@ def verify_image_request(model: str, timeout: float, base_url: str) -> None:
 
 def deploy(
     runtime: Runtime,
-    profile: Profile,
+    profile: ModelServingProfile,
     cache: Path,
     model_dir: Path,
     timeout: int,
@@ -115,7 +115,7 @@ def deploy(
     logs = service.logs
     previous = state / runtime.name / "last-good.yaml"
     print(
-        f"Waiting for {profile['model']} on {service.base_url}. Logs: {logs}",
+        f"Waiting for {profile.model} on {service.base_url}. Logs: {logs}",
         flush=True,
     )
     deadline = time.monotonic() + timeout
@@ -123,16 +123,17 @@ def deploy(
         status = runtime.status(service)
         if status == "exited":
             raise RuntimeError(f"Serving process is unavailable. Inspect logs: {logs}")
-        if status == "running" and ready(profile["model"], service.base_url):
-            if profile["inputs"] == "text-image":
+        if status == "running" and ready(profile.model, service.base_url):
+            if profile.inputs == "text-image":
                 verify_image_request(
-                    profile["model"],
+                    profile.model,
                     max(1, deadline - time.monotonic()),
                     service.base_url,
                 )
-            if previous.exists() and yaml.safe_load(previous.read_text()) != profile:
+            settings = profile.yaml_settings()
+            if previous.exists() and yaml.safe_load(previous.read_text()) != settings:
                 write_atomic(previous.with_name("previous.yaml"), previous.read_bytes())
-            save_yaml(previous, profile)
+            save_yaml(previous, settings)
             print(f"Ready: {service.base_url}/v1")
             return
         time.sleep(2)

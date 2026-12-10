@@ -5,7 +5,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..profiles import Profile
+from ..profiles import ModelServingProfile, NvidiaModelServingProfile
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 
@@ -60,7 +60,9 @@ class NvidiaDockerRuntime:
             timeout=timeout,
         )
 
-    def ensure_started(self, profile: Profile, cache: Path, model_dir: Path) -> Service:
+    def ensure_started(
+        self, profile: ModelServingProfile, cache: Path, model_dir: Path
+    ) -> Service:
         """Start or reuse the Compose deployment.
 
         Args:
@@ -73,7 +75,9 @@ class NvidiaDockerRuntime:
         cfg = engine_config(
             profile, "0.0.0.0", Path("/cache") / model_dir.relative_to(cache)
         )
-        cfg["gpu-memory-utilization"] = profile["gpu-memory-utilization"]
+        if not isinstance(profile, NvidiaModelServingProfile):
+            raise ValueError("NVIDIA requires a profile with gpu-memory-utilization.")
+        cfg["gpu-memory-utilization"] = profile.gpu_memory_utilization
         directory = write_config(self.root / ".gateway/nvidia", cfg)
         env = dict(
             os.environ,

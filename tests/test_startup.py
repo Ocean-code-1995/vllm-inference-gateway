@@ -37,12 +37,13 @@ class StartupTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.directory = self.root / "profiles/apple"
         self.directory.mkdir(parents=True)
-        self.profile = {
+        self.settings = {
             "model": "org/checkpoint",
             "revision": "a" * 40,
             "inputs": "text",
             "max-model-len": 256,
         }
+        self.profile = profiles.validate(self.settings, "apple")
         self.args = argparse.Namespace(
             target="apple", profile=None, non_interactive=False, timeout=2
         )
@@ -78,6 +79,7 @@ class StartupTests(unittest.TestCase):
         Returns:
             None. Failed expectations raise an assertion error.
         """
+        profiles.save_yaml(self.directory / "default.yaml", {"model": None})
         with patch("builtins.input", return_value="n"):
             start.start(self.args)
         self.assertIn("No model is configured", self.output.getvalue())
@@ -116,13 +118,15 @@ class StartupTests(unittest.TestCase):
             (checkpoint / name).write_bytes(b"{}")
         with (
             patch.object(start, "preview", return_value=("missing", files)),
-            patch.object(start, "choose", return_value=self.profile),
-            patch("builtins.input", side_effect=["y", ""]),
+            patch(
+                "builtins.input",
+                side_effect=["y", "org/checkpoint", "a" * 40, "", "256", ""],
+            ),
             patch.object(start, "snapshot", return_value=str(checkpoint)) as download,
         ):
             start.start(self.args)
             download.assert_called_once()
-        self.assertEqual(profiles.read_profile(self.directory, None)[1], self.profile)
+        self.assertEqual(profiles.read_profile(self.directory, None)[1], self.settings)
         self.args.non_interactive = True
         with (
             patch.object(profiles, "snapshot", return_value=str(checkpoint)) as lookup,
@@ -141,18 +145,20 @@ class StartupTests(unittest.TestCase):
         Returns:
             None. Failed expectations raise an assertion error.
         """
-        profiles.save_yaml(self.directory / "local.yaml", self.profile)
+        profiles.save_yaml(self.directory / "local.yaml", self.settings)
         with (
             patch.object(start, "preview", return_value=("cached", [])),
             patch.object(
                 start,
                 "choose",
-                return_value=dict(self.profile, **{"max-model-len": 512}),
+                return_value=profiles.validate(
+                    {**self.settings, "max-model-len": 512}, "apple"
+                ),
             ),
             patch("builtins.input", side_effect=["e", "q"]),
         ):
             start.start(self.args)
-        self.assertEqual(profiles.read_profile(self.directory, None)[1], self.profile)
+        self.assertEqual(profiles.read_profile(self.directory, None)[1], self.settings)
         self.runtime.preflight.assert_not_called()
 
     def test_incomplete_cache_and_failed_metadata(self) -> None:
@@ -179,7 +185,9 @@ class StartupTests(unittest.TestCase):
         cfg = engine_config(self.profile, "127.0.0.1", "/weights")
         self.assertTrue(cfg["language-model-only"])
         self.assertEqual(cfg["limit-mm-per-prompt"]["image"], 0)
-        vision = dict(self.profile, inputs="text-image", **{"images-per-request": 1})
+        vision = profiles.validate(
+            {**self.settings, "inputs": "text-image", "images-per-request": 1}, "apple"
+        )
         cfg = engine_config(vision, "127.0.0.1", "/weights")
         self.assertEqual(
             cfg["limit-mm-per-prompt"], {"image": 1, "audio": 0, "video": 0}
@@ -335,7 +343,9 @@ class StartupTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(probe.call_args.kwargs["timeout"], 7)
-        profile = {**self.profile, "gpu-memory-utilization": 0.8}
+        profile = profiles.validate(
+            {**self.settings, "gpu-memory-utilization": 0.8}, "nvidia"
+        )
         with patch.object(nvidia, "run") as run:
             run.return_value.stdout = "container-id\n"
             service = runtime.ensure_started(profile, cache, cache / "snapshot")
@@ -368,14 +378,16 @@ class StartupTests(unittest.TestCase):
             for limit in [256, 512]:
                 serving.deploy(
                     self.runtime,
-                    {**self.profile, "max-model-len": limit},
+                    profiles.validate(
+                        {**self.settings, "max-model-len": limit}, "apple"
+                    ),
                     self.root,
                     self.root,
                     1,
                     start.STATE,
                 )
         directory = start.STATE / "apple"
-        self.assertEqual(profiles.read_profile(directory, "previous")[1], self.profile)
+        self.assertEqual(profiles.read_profile(directory, "previous")[1], self.settings)
         self.assertEqual(
             profiles.read_profile(directory, "last-good")[1]["max-model-len"], 512
         )
@@ -399,3 +411,98 @@ class StartupTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "no completion"),
         ):
             serving.verify_image_request("test", 5, "http://127.0.0.1:8000")
+
+    def test_existing_deployment_identities(self) -> None:
+        """Verify production adapters reproduce the pre-migration engine files.
+
+        Returns:
+            None after comparing engine settings and deployment directories.
+        """
+        fixture = Path(__file__).parent / "fixtures/profile-compatibility.json"
+        for case in json.loads(fixture.read_text()):
+            target = case["target"]
+            settings = case["profile"]
+            with self.subTest(target=target, settings=settings):
+                profile = profiles.validate(settings, target)
+                self.assertEqual(
+                    json.dumps(profile.yaml_settings(), sort_keys=True),
+                    json.dumps(settings, sort_keys=True),
+                )
+                if target == "apple":
+                    runtime = apple.AppleMetalRuntime(self.root)
+                    runtime.executable = "/python"
+                    with (
+                        patch.object(apple, "apple_loaded", return_value=""),
+                        patch.object(apple, "run"),
+                        patch.object(apple, "port_free"),
+                    ):
+                        runtime.ensure_started(
+                            profile, Path("/cache"), Path("/cache/snapshot")
+                        )
+                else:
+                    with patch.object(nvidia, "run") as run:
+                        run.return_value.stdout = "container-id"
+                        nvidia.NvidiaDockerRuntime(self.root).ensure_started(
+                            profile, self.root, self.root / "snapshot"
+                        )
+                deployment = start.STATE / target / case["digest"]
+                self.assertEqual(
+                    profiles.read_profile(deployment, "serve")[1], case["engine"]
+                )
+
+    def test_invalid_profiles_stop_before_cache_lookup(self) -> None:
+        """Exercise field errors through unattended startup for both targets.
+
+        Returns:
+            None after checking source and field diagnostics for each failure.
+        """
+        self.args.non_interactive = True
+        for target, key, value in [
+            ("apple", "max-model-len", True),
+            ("apple", "max-model-len", "256"),
+            ("apple", "model", "bad/repo/id"),
+            ("apple", "revision", "A" * 40),
+            ("apple", "inputs", "video"),
+            ("apple", "extra", 1),
+            ("apple", "gpu-memory-utilization", None),
+            ("apple", "images-per-request", True),
+            ("apple", "images-per-request", None),
+            ("nvidia", "gpu-memory-utilization", True),
+            ("nvidia", "gpu-memory-utilization", "1"),
+            ("nvidia", "gpu-memory-utilization", 0),
+            ("nvidia", "gpu-memory-utilization", 1.01),
+        ]:
+            with self.subTest(target=target, key=key, value=value):
+                directory = self.root / "profiles" / target
+                settings = {**self.settings, key: value}
+                if key == "images-per-request":
+                    settings["inputs"] = "text-image"
+                if value is None and key == "images-per-request":
+                    del settings[key]
+                profiles.save_yaml(directory / "local.yaml", settings)
+                self.runtime.name = target
+                with (
+                    patch.object(start, "preview") as preview,
+                    self.assertRaises(ValueError) as error,
+                ):
+                    start.start(self.args)
+                self.assertIn(str(directory / "local.yaml"), str(error.exception))
+                self.assertIn(key, str(error.exception))
+                preview.assert_not_called()
+        self.runtime.preflight.assert_not_called()
+
+    def test_inactive_image_setting_round_trip(self) -> None:
+        """Keep legacy text-only settings readable even with inactive image limits.
+
+        Returns:
+            None after checking persistence and the effective image limit.
+        """
+        settings = {**self.settings, "images-per-request": "unused"}
+        profile = profiles.validate(settings, "apple")
+        self.assertEqual(profile.yaml_settings(), settings)
+        self.assertEqual(
+            engine_config(profile, "localhost", "/model")["limit-mm-per-prompt"][
+                "image"
+            ],
+            0,
+        )
