@@ -1,0 +1,116 @@
+# Repository structure
+
+| Location | Why it lives here |
+| --- | --- |
+| `src/inference_gateway/profiles/` | Models own validation. The loader selects operator YAML so an unconfigured profile can still enter first-use setup. |
+| `profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
+| `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
+| `src/inference_gateway/checkpoints.py` and `persistence.py` | Both runtimes share checkpoint preparation and atomic file writes. |
+| `scripts/` | The launcher coordinates profile editing, model preparation and readiness. The smoke client exercises the running HTTP endpoint. |
+| `Makefile`, `compose.yaml`, `pyproject.toml`, `uv.lock` | Root entry points define operator commands, the NVIDIA deployment and reproducible launcher dependencies. |
+| `tests/` | Startup, deployment compatibility and repository conventions can be checked without a live model. |
+| `.agents/skills/`, `.claude/skills/`, `AGENTS.md`, `CLAUDE.md` | Codex and Claude share one set of instructions and skills through imports and links. |
+| `.github/workflows/` | CI checks repository conventions on changes targeting main. |
+| `docs/` | The [documentation index](../../index.md) separates operating guidance, planned work, review records and research. |
+
+## File tree
+
+Run `make docs-structure` after adding, moving or deleting files. The tree includes tracked files and new files visible to Git. Local caches and other ignored build artifacts stay out. Update the table when ownership changes.
+
+<!-- generated tree -->
+```text
+.
+  .agents/
+    skills/
+      branch-governance/
+        SKILL.md
+      commit-messages/
+        SKILL.md
+      documentation-writing/
+        SKILL.md
+      excalidraw-diagram/
+        .gitignore
+        SKILL.md
+        references/
+          color-palette.md
+          element-templates.md
+          json-schema.md
+          pyproject.toml
+          render_excalidraw.py
+          render_template.html
+      feature-planning/
+        SKILL.md
+      repo-architecture/
+        SKILL.md
+      repository-automation/
+        SKILL.md
+  .claude/
+    skills/
+      branch-governance
+      commit-messages
+      documentation-writing
+      excalidraw-diagram
+      feature-planning
+      repo-architecture
+      repository-automation
+  .github/
+    workflows/
+      skill-alignment.yml
+  .gitignore
+  AGENTS.md
+  CLAUDE.md
+  Makefile
+  README.md
+  compose.yaml
+  docs/
+    handbook/
+      development/
+        repository-structure.md
+        vllm-concepts.md
+      operations/
+        startup.md
+    index.md
+    research/
+      benchmark_dependencies.md
+    review/
+      archive/
+        runtime-lifecycle.md
+        typed-launch-profiles.md
+    todos/
+      authenticated-gateway.md
+      gateway-and-console.md
+      model-startup-plan.md
+      test-console.md
+  profiles/
+    apple/
+      default.yaml
+    nvidia/
+      default.yaml
+  pyproject.toml
+  scripts/
+    profile_editor.py
+    repository_structure.py
+    serving.py
+    smoke_stream.py
+    start.py
+  src/
+    inference_gateway/
+      __init__.py
+      checkpoints.py
+      persistence.py
+      profiles/
+        __init__.py
+        loader.py
+        models.py
+      runtime/
+        __init__.py
+        apple.py
+        contract.py
+        nvidia.py
+  tests/
+    fixtures/
+      profile-compatibility.json
+    test_skill_alignment.py
+    test_startup.py
+  uv.lock
+```

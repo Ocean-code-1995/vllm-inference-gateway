@@ -1,6 +1,6 @@
 # Plan for guided and unattended vLLM startup
 
-An operator should be able to run `make start`, review the local hardware target, model and download status, and decide whether to start inference. A deployment job should reach the same serving state without a terminal. The first production milestone is single-node NVIDIA serving. Apple Silicon is a subsequent local development target. Both are proposed capabilities under the [project roadmap](../README.md).
+An operator should be able to run `make start`, review the local hardware target, model and download status, and decide whether to start inference. A deployment job should reach the same serving state without a terminal. The first production milestone is single-node NVIDIA serving. Apple Silicon is a subsequent local development target. Both are proposed capabilities under the [project roadmap](../../README.md).
 
 ## One startup path
 

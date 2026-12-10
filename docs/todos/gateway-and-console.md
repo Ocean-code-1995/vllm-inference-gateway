@@ -1,12 +1,12 @@
 # Design plan for an authenticated gateway and test console
 
-An operator should be able to start a model on either supported runtime and test it through the same authenticated HTTP interface used by applications. Today the launcher starts vLLM directly on loopback port 8000. Apple text inference, streaming, and cached restart have been exercised on an M4. NVIDIA and image inference still need target-hardware acceptance. See the [startup guide](../startup.md) and [project roadmap](../../README.md).
+An operator should be able to start a model on either supported runtime and test it through the same authenticated HTTP interface used by applications. Today the launcher starts vLLM directly on loopback port 8000. Apple text inference, streaming, and cached restart have been exercised on an M4. NVIDIA and image inference still need target-hardware acceptance. See the [startup guide](../handbook/operations/startup.md) and [project roadmap](../../README.md).
 
 ## Delivery sequence
 
 | Branch | Reviewable outcome |
 | --- | --- |
-| [Runtime lifecycle](runtime-lifecycle.md) · `refactor/runtime-lifecycle` | Preserve current serving behavior while giving the launcher a typed interface to its two runtimes. |
+| [Runtime lifecycle](../review/archive/runtime-lifecycle.md) · `refactor/runtime-lifecycle` | Preserve current serving behavior while giving the launcher a typed interface to its two runtimes. |
 | [Authenticated gateway](authenticated-gateway.md) · `feat/authenticated-gateway` | Move the client endpoint behind bearer authentication and exercise it with the existing smoke test. |
 | [Test console](test-console.md) · `feat/test-console` | Exercise the same public routes from a browser using a small TypeScript client module. |
 

@@ -1,6 +1,6 @@
 ---
 name: documentation-writing
-description: Write or revise gateway explanations, configuration references, and operator how-to guides.
+description: Write gateway guides and references, including stable handbook documentation for accepted features.
 ---
 
 # Documentation writing
@@ -10,3 +10,5 @@ Choose the format from the reader’s question. An explanation follows one concr
 Check implementation claims against current code and configuration. Mark examples from the roadmap as planned. For deployment or benchmark results, identify the model revision, hardware, software versions, and workload that produced them.
 
 Keep narrow edits narrow. Link to the authoritative source using paths relative to the document. For an editable architecture illustration, use [excalidraw-diagram](../excalidraw-diagram/SKILL.md). Check local links and examples before delivery and identify any command that still needs a hardware run.
+
+When a reviewed plan is accepted, update the existing page under `docs/handbook/` that answers the reader’s question. Create a topic page and link it from the [documentation index](../../../docs/index.md) when the outcome introduces a new topic. Describe current behavior, how to use it, and any verified limits. Keep implementation history and acceptance evidence in the review record.

@@ -18,3 +18,5 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/test_skill_alignment.py
+      - name: Check repository structure guide
+        run: python3 scripts/repository_structure.py --check

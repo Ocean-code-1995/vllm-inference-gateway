@@ -15,6 +15,21 @@ Review the profile, context limit, image limit when applicable, and weight downl
 
 The launcher fetches the selected snapshot into the Hugging Face Hub cache and starts inference from the local files. Configure `HF_HUB_CACHE` to choose another persistent cache location. Metadata lookup can contact the Hub before confirmation. Image profiles check model metadata and send a small inline image through the running endpoint before reporting ready. Video and audio inputs have a zero per-request limit.
 
+## Serving profile settings
+
+The launcher reads `profiles/<target>/<name>.yaml` when you set `PROFILE=<name>`. With no name, it prefers `local.yaml` and falls back to `default.yaml`. The target comes from startup selection. Both the editor and unattended startup validate the same settings before preparing the checkpoint.
+
+| YAML key | Accepted value |
+| --- | --- |
+| `model` | Hugging Face repository ID. The bundled `null` value triggers first-use setup. |
+| `revision` | Pinned commit SHA of 40 lowercase hexadecimal characters. The interactive editor can resolve a branch or tag for you. |
+| `inputs` | `text` or `text-image`. |
+| `max-model-len` | Positive integer context limit in tokens. |
+| `images-per-request` | Positive integer required for `text-image`. Text profiles ignore this limit. |
+| `gpu-memory-utilization` | Required on NVIDIA. Use a numeric fraction greater than zero and at most one. Omit this key on Apple. |
+
+Use YAML numbers for numeric settings. Quoted numbers, booleans in active numeric fields, and unknown keys cause validation errors. In unattended mode the launcher reports the profile path and invalid field before downloading weights. Existing profiles and recovery files work directly. To reuse an existing NVIDIA deployment, preserve the numeric spelling of the GPU fraction when it is a whole number (`1` or `1.0`), since its serialized type contributes to deployment identity.
+
 ## Unattended operation
 
 Copy a working local profile to `profiles/<target>/production.yaml` and review it before committing. Then run:
@@ -39,4 +54,4 @@ The last profile that passed readiness is stored in `.gateway/<target>/last-good
 
 To stop NVIDIA serving, run `docker stop` with the inference container ID printed by the launcher. On Apple, use `launchctl list` to find the running gateway label, then run `launchctl bootout "gui/$(id -u)/<label>"` with that label. Starting again uses the selected profile and cached weights.
 
-Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](model-startup-plan.md).
+Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](../../todos/model-startup-plan.md).

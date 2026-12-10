@@ -10,43 +10,17 @@ from pathlib import Path
 
 import yaml
 from huggingface_hub import constants
+from profile_editor import choose
 from serving import deploy
 
-from inference_gateway.profiles import (
-    Profile,
-    cached_files,
-    check_vision,
-    edit,
-    preview,
-    read_profile,
-    save_yaml,
-    snapshot,
-    validate,
-    write_atomic,
-)
+from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
+from inference_gateway.persistence import save_yaml, write_atomic
+from inference_gateway.profiles.loader import read_profile
+from inference_gateway.profiles.models import ModelServingProfile, parse_profile
 from inference_gateway.runtime import select_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".gateway"
-
-
-def choose(profile: Profile, target: str) -> Profile | None:
-    """Offer profile editing with a retry after validation or I/O errors.
-
-    Args:
-        profile: Settings used to seed the editor.
-        target: Selected local runtime, either apple or nvidia.
-
-    Returns:
-        Edited settings, or None when the operator cancels after an error.
-    """
-    while True:
-        try:
-            return edit(profile, target)
-        except (ValueError, OSError) as exc:
-            print(f"Profile error: {exc}")
-            if input("Edit again? [y/N] ").strip().lower() != "y":
-                return None
 
 
 def start(args: argparse.Namespace) -> None:
@@ -61,25 +35,29 @@ def start(args: argparse.Namespace) -> None:
     runtime = select_runtime(args.target, ROOT)
     target = runtime.name
     directory = ROOT / "profiles" / target
-    profile: Profile | None
-    path, profile = read_profile(directory, args.profile)
+    profile: ModelServingProfile | None = None
+    path, settings = read_profile(directory, args.profile)
     edited = False
-    if not profile.get("model"):
+    if settings.get("model") is None:
         message = f"No model is configured for this target yet. Configure with make start TARGET={target}."
         if args.non_interactive:
             raise ValueError(f"{path}: {message} Or pass --profile NAME.")
         print(message)
         if input("Configure a model? [y/N] ").strip().lower() != "y":
             return
-        profile = choose(profile, target)
+        profile = choose(settings, target)
+        if profile is None:
+            return
         edited = True
     cache = Path(constants.HF_HUB_CACHE).expanduser().resolve()
-    while profile is not None:
+    while True:
         try:
-            validate(profile, target)
+            if profile is None:
+                profile = parse_profile(settings, target)
+            settings = profile.yaml_settings()
             check_vision(profile, cache, target)
             manifest = (
-                STATE / "snapshots" / profile["model"] / (profile["revision"] + ".json")
+                STATE / "snapshots" / profile.model / (profile.revision + ".json")
             )
             status, files = preview(profile, cache, manifest)
         except (ValueError, OSError) as exc:
@@ -88,15 +66,17 @@ def start(args: argparse.Namespace) -> None:
             print(f"{path}: {exc}")
             if input("Edit profile? [y/N] ").strip().lower() != "y":
                 return
-            profile = choose(profile, target)
+            profile = choose(settings, target)
+            if profile is None:
+                return
             edited = True
             continue
         print(
             f"Target: {target}\nProfile: {directory / 'local.yaml' if edited else path}"
         )
-        print(yaml.safe_dump(profile, sort_keys=False).strip())
+        print(yaml.safe_dump(settings, sort_keys=False).strip())
         print(
-            f"Inputs: {'Text and images' if profile['inputs'] == 'text-image' else 'Text only'}\nWeights: {status}"
+            f"Inputs: {'Text and images' if profile.inputs == 'text-image' else 'Text only'}\nWeights: {status}"
         )
         if args.non_interactive:
             break
@@ -115,10 +95,10 @@ def start(args: argparse.Namespace) -> None:
         if action == "q":
             return
         if action == "e":
-            profile = choose(profile, target)
+            profile = choose(settings, target)
+            if profile is None:
+                return
             edited = True
-    if profile is None:
-        return
 
     # Serialize confirmation-to-readiness changes across interactive and CI invocations.
     STATE.mkdir(exist_ok=True)
@@ -129,7 +109,7 @@ def start(args: argparse.Namespace) -> None:
             raise RuntimeError("Another gateway startup is in progress.") from exc
         runtime.preflight(cache, args.timeout)
         if edited:
-            save_yaml(directory / "local.yaml", profile)
+            save_yaml(directory / "local.yaml", settings)
         try:
             model_dir = cached_files(profile, cache, manifest)
         except (OSError, ValueError):

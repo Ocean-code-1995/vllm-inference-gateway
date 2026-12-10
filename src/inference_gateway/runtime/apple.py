@@ -10,7 +10,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..profiles import Profile, write_atomic
+from ..persistence import write_atomic
+from ..profiles.models import ModelServingProfile
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 METAL_VERSION = "0.34.0"
@@ -98,7 +99,9 @@ class AppleMetalRuntime:
         """
         self.executable = metal_python()
 
-    def ensure_started(self, profile: Profile, cache: Path, model_dir: Path) -> Service:
+    def ensure_started(
+        self, profile: ModelServingProfile, cache: Path, model_dir: Path
+    ) -> Service:
         """Start or reuse the launchd deployment.
 
         Args:

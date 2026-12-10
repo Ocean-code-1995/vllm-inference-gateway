@@ -9,3 +9,7 @@ test:
 
 smoke-stream:
 	@python3 scripts/smoke_stream.py
+
+.PHONY: docs-structure
+docs-structure:
+	@python3 scripts/repository_structure.py

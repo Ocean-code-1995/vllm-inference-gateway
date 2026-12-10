@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypedDict
 
-from ..profiles import Profile, save_yaml
+from ..persistence import save_yaml
+from ..profiles.models import ModelServingProfile
 
 ServiceStatus = Literal["starting", "running", "exited"]
 
@@ -37,7 +38,9 @@ class Runtime(Protocol):
         """
         ...
 
-    def ensure_started(self, profile: Profile, cache: Path, model_dir: Path) -> Service:
+    def ensure_started(
+        self, profile: ModelServingProfile, cache: Path, model_dir: Path
+    ) -> Service:
         """Start or reuse this runtime's configured model service.
 
         Args:
@@ -89,11 +92,13 @@ EngineConfig = TypedDict(
 )
 
 
-def engine_config(profile: Profile, host: str, model_path: str | Path) -> EngineConfig:
+def engine_config(
+    profile: ModelServingProfile, host: str, model_path: str | Path
+) -> EngineConfig:
     """Translate launcher settings into a vLLM serving configuration.
 
     Args:
-        profile: Validated or editable gateway settings keyed by their YAML names.
+        profile: Validated model serving settings.
         host: Listen address inside the serving environment.
         model_path: Checkpoint directory as seen by the serving process.
 
@@ -101,21 +106,22 @@ def engine_config(profile: Profile, host: str, model_path: str | Path) -> Engine
         Engine options including the model alias and per-modality limits.
     """
     limits = {
-        "image": profile.get("images-per-request", 1)
-        if profile["inputs"] == "text-image"
+        "image": profile.images_per_request
+        if profile.inputs == "text-image"
+        and isinstance(profile.images_per_request, int)
         else 0,
         "video": 0,
         "audio": 0,
     }
     cfg: EngineConfig = {
         "model": str(model_path),
-        "served-model-name": [profile["model"]],
+        "served-model-name": [profile.model],
         "host": host,
         "port": 8000,
-        "max-model-len": profile["max-model-len"],
+        "max-model-len": profile.max_model_len,
         "limit-mm-per-prompt": limits,
     }
-    if profile["inputs"] == "text":
+    if profile.inputs == "text":
         cfg["language-model-only"] = True
     return cfg
 
