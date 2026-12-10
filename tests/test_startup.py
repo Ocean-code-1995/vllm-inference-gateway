@@ -2,22 +2,23 @@
 
 import argparse
 import contextlib
-from contextlib import AbstractContextManager
-from typing import TypeVar
 import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import AbstractContextManager
 from pathlib import Path
-from unittest.mock import patch
+from typing import TypeVar
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import serving
 import start
 
-import profiles
-
+from inference_gateway import profiles
+from inference_gateway.runtime import apple, nvidia, select_runtime
+from inference_gateway.runtime.contract import Runtime, Service, engine_config
 
 Resource = TypeVar("Resource")
 
@@ -48,14 +49,13 @@ class StartupTests(unittest.TestCase):
         for obj, key, value in [
             (start, "ROOT", self.root),
             (start, "STATE", self.root / ".gateway"),
-            (serving, "STATE", self.root / ".gateway"),
             (start.constants, "HF_HUB_CACHE", str(self.root / "cache")),
         ]:
             self.enter(patch.object(obj, key, value))
-        self.enter(patch.object(start, "detect", return_value="apple"))
-        self.runtime = self.enter(
-            patch.object(start, "check_runtime", return_value="python")
-        )
+        self.runtime = Mock(spec=Runtime)
+        self.runtime.name = "apple"
+        self.runtime.ensure_started.return_value = Service("test-job", "test logs")
+        self.enter(patch.object(start, "select_runtime", return_value=self.runtime))
         self.deploy = self.enter(patch.object(start, "deploy"))
         self.output = self.enter(contextlib.redirect_stdout(io.StringIO()))
 
@@ -85,7 +85,7 @@ class StartupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "make start TARGET=apple"):
             start.start(self.args)
         self.assertFalse((self.directory / "local.yaml").exists())
-        self.runtime.assert_not_called()
+        self.runtime.preflight.assert_not_called()
 
     def test_missing_named_and_invalid_saved_profile(self) -> None:
         """Check errors for missing, unsafe and malformed profile selections.
@@ -153,7 +153,7 @@ class StartupTests(unittest.TestCase):
         ):
             start.start(self.args)
         self.assertEqual(profiles.read_profile(self.directory, None)[1], self.profile)
-        self.runtime.assert_not_called()
+        self.runtime.preflight.assert_not_called()
 
     def test_incomplete_cache_and_failed_metadata(self) -> None:
         """Verify incomplete local data and failed Hub metadata yield unknown status.
@@ -176,11 +176,11 @@ class StartupTests(unittest.TestCase):
         Returns:
             None. Failed expectations raise an assertion error.
         """
-        cfg = serving.engine_config(self.profile, "apple", "/weights")
+        cfg = engine_config(self.profile, "127.0.0.1", "/weights")
         self.assertTrue(cfg["language-model-only"])
         self.assertEqual(cfg["limit-mm-per-prompt"]["image"], 0)
         vision = dict(self.profile, inputs="text-image", **{"images-per-request": 1})
-        cfg = serving.engine_config(vision, "apple", "/weights")
+        cfg = engine_config(vision, "127.0.0.1", "/weights")
         self.assertEqual(
             cfg["limit-mm-per-prompt"], {"image": 1, "audio": 0, "video": 0}
         )
@@ -206,9 +206,9 @@ class StartupTests(unittest.TestCase):
             patch("platform.machine", return_value="arm64"),
             patch("platform.mac_ver", return_value=("15.0", (), "")),
         ):
-            self.assertEqual(serving.detect(None), "apple")
+            self.assertEqual(select_runtime(None, self.root).name, "apple")
             with self.assertRaisesRegex(ValueError, "Linux"):
-                serving.detect("nvidia")
+                select_runtime("nvidia", self.root)
 
     def test_exit_and_timeout_never_promote_failed_profile(self) -> None:
         """Verify failed and timed-out starts preserve recovery state.
@@ -216,45 +216,146 @@ class StartupTests(unittest.TestCase):
         Returns:
             None. Failed expectations raise an assertion error.
         """
+        self.runtime.status.return_value = "exited"
+        with self.assertRaisesRegex(RuntimeError, "test logs"):
+            serving.deploy(
+                self.runtime, self.profile, self.root, self.root, 1, start.STATE
+            )
+        self.runtime.status.return_value = "starting"
         with (
-            patch.object(serving, "apple_loaded", side_effect=["", ""]),
-            patch.object(serving, "port_free"),
-            patch.object(serving, "run"),
-            self.assertRaisesRegex(RuntimeError, "unavailable"),
-        ):
-            serving.deploy("apple", self.profile, self.root, self.root, "/python", 1)
-        with (
-            patch.object(serving, "apple_loaded", return_value=""),
-            patch.object(serving, "port_free"),
-            patch.object(serving, "run"),
-            patch("time.monotonic", side_effect=[0, 2]),
+            patch("time.monotonic", side_effect=[0, 0, 2]),
+            patch("time.sleep"),
             self.assertRaisesRegex(RuntimeError, "timed out"),
         ):
-            serving.deploy("apple", self.profile, self.root, self.root, "/python", 1)
+            serving.deploy(
+                self.runtime, self.profile, self.root, self.root, 1, start.STATE
+            )
         self.assertFalse((start.STATE / "apple/last-good.yaml").exists())
 
-    def test_apple_waits_for_first_spawn(self) -> None:
-        """Verify a pending first launchd spawn can reach readiness.
+    def test_coordinator_waits_for_model_readiness(self) -> None:
+        """Verify startup precedes HTTP probing and a healthy endpoint promotes the profile.
 
         Returns:
-            None. Failed expectations raise an assertion error.
+            None after the fake runtime reaches readiness.
         """
+        self.runtime.status.side_effect = ["starting", "running", "running"]
+        with (
+            patch("time.sleep"),
+            patch.object(serving, "ready", side_effect=[False, True]) as probe,
+        ):
+            serving.deploy(
+                self.runtime, self.profile, self.root, self.root, 5, start.STATE
+            )
+        self.assertEqual(probe.call_count, 2)
+        self.assertTrue((start.STATE / "apple/last-good.yaml").is_file())
+
+    def test_launchd_bootstrap_and_reuse(self) -> None:
+        """Verify launchd identity, first-spawn classification and healthy reuse.
+
+        Returns:
+            None after checking the generated deployment on disk.
+        """
+        runtime = apple.AppleMetalRuntime(self.root)
+        with patch.object(apple, "metal_python", return_value="/python"):
+            runtime.preflight(self.root, 5)
+        with (
+            patch.object(apple, "apple_loaded", return_value=""),
+            patch.object(apple, "port_free"),
+            patch.object(apple, "run") as run,
+        ):
+            service = runtime.ensure_started(self.profile, self.root, self.root)
+            command = run.call_args.args[0]
+            job = Path(command[-1])
+            self.assertEqual(command[:2], ["launchctl", "bootstrap"])
+            self.assertEqual(job.parent.parent, start.STATE / "apple")
         with (
             patch.object(
-                serving,
-                "apple_loaded",
-                side_effect=[
-                    "",
-                    "state = spawn scheduled\nlast exit code = (never exited)",
-                    "state = running",
-                ],
+                apple, "apple_loaded", return_value=f"path = {job}\nstate = running"
             ),
-            patch.object(serving, "port_free"),
-            patch.object(serving, "run"),
-            patch("time.sleep"),
-            patch.object(serving, "ready", side_effect=[False, True]),
+            patch.object(apple, "run") as run,
         ):
-            serving.deploy("apple", self.profile, self.root, self.root, "/python", 5)
+            self.assertEqual(
+                runtime.ensure_started(self.profile, self.root, self.root), service
+            )
+            self.assertEqual(runtime.status(service), "running")
+            run.assert_not_called()
+        with patch.object(
+            apple, "apple_loaded", return_value="last exit code = (never exited)"
+        ):
+            self.assertEqual(runtime.status(service), "starting")
+        with patch.object(apple, "apple_loaded", return_value="last exit code = 1"):
+            self.assertEqual(runtime.status(service), "exited")
+
+    def test_launchd_waits_for_unload_before_replacement(self) -> None:
+        """Verify a changing profile waits for the old job to relinquish its label.
+
+        Returns:
+            None once the expected bootout and bootstrap sequence is verified.
+        """
+        runtime = apple.AppleMetalRuntime(self.root)
+        runtime.executable = "/python"
+        with (
+            patch.object(
+                apple,
+                "apple_loaded",
+                side_effect=["path = /previous/service.plist", "state = SIGTERMed", ""],
+            ),
+            patch.object(apple, "port_free"),
+            patch.object(apple, "run") as run,
+            patch("time.sleep") as wait,
+        ):
+            service = runtime.ensure_started(self.profile, self.root, self.root)
+            stop, launch = run.call_args_list
+            self.assertEqual(stop.args[0], ["launchctl", "bootout", service.identifier])
+            wait.assert_called_once()
+            self.assertEqual(launch.args[0][:2], ["launchctl", "bootstrap"])
+
+    def test_compose_uses_repository_and_host_cache(self) -> None:
+        """Verify CUDA preflight, Compose mounts and owned container status.
+
+        Returns:
+            None after command and generated-config checks.
+        """
+        runtime = nvidia.NvidiaDockerRuntime(self.root)
+        cache = self.root / "hub"
+        prefix = ["docker", "compose", "--project-directory", str(self.root)]
+        with patch.object(nvidia, "run"), patch("subprocess.run") as probe:
+            runtime.preflight(cache, 7)
+            self.assertEqual(
+                probe.call_args.args[0],
+                prefix
+                + [
+                    "run",
+                    "--rm",
+                    "--no-deps",
+                    "--entrypoint",
+                    "nvidia-smi",
+                    "inference",
+                    "-L",
+                ],
+            )
+            self.assertEqual(probe.call_args.kwargs["timeout"], 7)
+        profile = {**self.profile, "gpu-memory-utilization": 0.8}
+        with patch.object(nvidia, "run") as run:
+            run.return_value.stdout = "container-id\n"
+            service = runtime.ensure_started(profile, cache, cache / "snapshot")
+            up, lookup = run.call_args_list
+            self.assertEqual(up.args[0], prefix + ["up", "-d", "inference"])
+            self.assertEqual(lookup.args[0], prefix + ["ps", "-aq", "inference"])
+            env = up.kwargs["env"]
+            self.assertEqual(env["GATEWAY_SNAPSHOT_CACHE"], str(cache))
+            config = profiles.read_profile(Path(env["GATEWAY_DEPLOYMENT"]), "serve")[1]
+            self.assertEqual(config["model"], "/cache/snapshot")
+            self.assertEqual(config["gpu-memory-utilization"], 0.8)
+            self.assertEqual(config["host"], "0.0.0.0")
+            for raw, expected in [
+                ("created", "starting"),
+                ("running", "running"),
+                ("exited", "exited"),
+            ]:
+                run.return_value.stdout = raw
+                self.assertEqual(runtime.status(service), expected)
+                self.assertEqual(run.call_args.args[0][-1], "container-id")
 
     def test_confirmed_healthy_profile_can_be_restored(self) -> None:
         """Verify both the previous and current successful profiles are retained.
@@ -262,22 +363,16 @@ class StartupTests(unittest.TestCase):
         Returns:
             None. Failed expectations raise an assertion error.
         """
-        with (
-            patch.object(
-                serving, "apple_loaded", side_effect=["", "state = running"] * 2
-            ),
-            patch.object(serving, "port_free"),
-            patch.object(serving, "run"),
-            patch.object(serving, "ready", return_value=True),
-        ):
+        self.runtime.status.return_value = "running"
+        with patch.object(serving, "ready", return_value=True):
             for limit in [256, 512]:
                 serving.deploy(
-                    "apple",
+                    self.runtime,
                     {**self.profile, "max-model-len": limit},
                     self.root,
                     self.root,
-                    "/python",
                     1,
+                    start.STATE,
                 )
         directory = start.STATE / "apple"
         self.assertEqual(profiles.read_profile(directory, "previous")[1], self.profile)
@@ -295,7 +390,7 @@ class StartupTests(unittest.TestCase):
             "urllib.request.urlopen",
             return_value=io.BytesIO(b'{"choices":[{"message":{"content":"red"}}]}'),
         ) as post:
-            serving.verify_image_request("test", 5)
+            serving.verify_image_request("test", 5, "http://127.0.0.1:8000")
         body = json.loads(post.call_args.args[0].data)
         image = body["messages"][0]["content"][1]["image_url"]["url"]
         self.assertTrue(image.startswith("data:image/png;base64,"))
@@ -303,4 +398,4 @@ class StartupTests(unittest.TestCase):
             patch("urllib.request.urlopen", return_value=io.BytesIO(b'{"choices":[]}')),
             self.assertRaisesRegex(ValueError, "no completion"),
         ):
-            serving.verify_image_request("test", 5)
+            serving.verify_image_request("test", 5, "http://127.0.0.1:8000")
