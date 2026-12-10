@@ -4,7 +4,7 @@ Accepted by the repository owner on 2026-12-10. The operator reference is [Servi
 
 Compatibility fixtures reproduced the prior Apple and NVIDIA deployment identities. On an M4 MacBook Air, offline startup reused the healthy process and deployment for `mlx-community/Qwen3-0.6B-4bit` at revision `73e3e38d981303bc594367cd910ea6eb48349da8` with vLLM Metal 0.34.0. The smoke request returned three content chunks and the final `[DONE]` event. Live CUDA and image-inference acceptance remain in the [startup plan](../../todos/model-startup-plan.md).
 
-Implementation branch — `refactor/typed-launch-profiles`, after the [runtime lifecycle refactor](runtime-lifecycle.md) and before the [authenticated gateway](../../todos/authenticated-gateway.md).
+Implementation branch — `refactor/typed-launch-profiles`, after the [runtime lifecycle refactor](runtime-lifecycle.md) and before the [authenticated gateway](authenticated-gateway.md).
 
 An operator should be able to run the same startup command against an existing profile and reuse the same healthy model process. The proposed change replaces the manually validated YAML dictionary with a Pydantic v2 `ModelServingProfile` inside Python. Existing profile files and cached checkpoints require no conversion.
 

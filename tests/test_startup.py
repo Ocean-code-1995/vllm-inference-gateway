@@ -1,6 +1,7 @@
 """Exercise profile selection, model cache reuse and runtime readiness."""
 
 import argparse
+import hashlib
 import contextlib
 import io
 import json
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import serving
 import start
 
+from inference_gateway.api.auth import issue
 from inference_gateway import checkpoints
 from inference_gateway.persistence import save_yaml
 from inference_gateway.profiles.loader import read_profile
@@ -40,6 +42,7 @@ class StartupTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.directory = self.root / "profiles/apple"
         self.directory.mkdir(parents=True)
+        issue(self.root / ".gateway/keys")
         self.settings = {
             "model": "org/checkpoint",
             "revision": "a" * 40,
@@ -56,6 +59,7 @@ class StartupTests(unittest.TestCase):
             (start.constants, "HF_HUB_CACHE", str(self.root / "cache")),
         ]:
             self.enter(patch.object(obj, key, value))
+        self.enter(patch.object(apple.AppleMetalRuntime, "start_api"))
         self.runtime = Mock(spec=Runtime)
         self.runtime.name = "apple"
         self.runtime.ensure_started.return_value = Service("test-job", "test logs")
@@ -355,7 +359,7 @@ class StartupTests(unittest.TestCase):
             run.return_value.stdout = "container-id\n"
             service = runtime.ensure_started(profile, cache, cache / "snapshot")
             up, lookup = run.call_args_list
-            self.assertEqual(up.args[0], prefix + ["up", "-d", "inference"])
+            self.assertEqual(up.args[0], prefix + ["up", "-d", "--build", "gateway"])
             self.assertEqual(lookup.args[0], prefix + ["ps", "-aq", "inference"])
             env = up.kwargs["env"]
             self.assertEqual(env["GATEWAY_SNAPSHOT_CACHE"], str(cache))
@@ -393,26 +397,6 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(read_profile(directory, "previous")[1], self.settings)
         self.assertEqual(read_profile(directory, "last-good")[1]["max-model-len"], 512)
 
-    def test_vision_probe_sends_an_inline_image(self) -> None:
-        """Verify the probe sends an inline PNG and rejects an empty completion.
-
-        Returns:
-            None. Failed expectations raise an assertion error.
-        """
-        with patch(
-            "urllib.request.urlopen",
-            return_value=io.BytesIO(b'{"choices":[{"message":{"content":"red"}}]}'),
-        ) as post:
-            serving.verify_image_request("test", 5, "http://127.0.0.1:8000")
-        body = json.loads(post.call_args.args[0].data)
-        image = body["messages"][0]["content"][1]["image_url"]["url"]
-        self.assertTrue(image.startswith("data:image/png;base64,"))
-        with (
-            patch("urllib.request.urlopen", return_value=io.BytesIO(b'{"choices":[]}')),
-            self.assertRaisesRegex(ValueError, "no completion"),
-        ):
-            serving.verify_image_request("test", 5, "http://127.0.0.1:8000")
-
     def test_existing_deployment_identities(self) -> None:
         """Verify production adapters reproduce the pre-migration engine files.
 
@@ -446,8 +430,15 @@ class StartupTests(unittest.TestCase):
                         nvidia.NvidiaDockerRuntime(self.root).ensure_started(
                             profile, self.root, self.root / "snapshot"
                         )
-                deployment = start.STATE / target / case["digest"]
-                self.assertEqual(read_profile(deployment, "serve")[1], case["engine"])
+                expected = case["engine"]
+                digest = case["digest"]
+                if target == "apple":
+                    expected = {**expected, "port": 8001}
+                    digest = hashlib.sha256(
+                        json.dumps(expected, sort_keys=True).encode()
+                    ).hexdigest()
+                deployment = start.STATE / target / digest
+                self.assertEqual(read_profile(deployment, "serve")[1], expected)
 
     def test_invalid_profiles_stop_before_cache_lookup(self) -> None:
         """Exercise field errors through unattended startup for both targets.

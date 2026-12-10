@@ -1,15 +1,17 @@
 services:
   inference:
     image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
-    command: ["--config", "/deployment/serve.yaml"]
+    command: ["--config", "/deployment/serve.yaml", "--middleware", "engine_guard.EngineGuard"]
     gpus: all
     shm_size: 2gb
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8000:8000"
+    networks: [engine]
     environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:?Run make start}
+      PYTHONPATH: /gateway
       HF_HUB_OFFLINE: "1"
     volumes:
+      - ./src/inference_gateway/runtime/engine_guard.py:/gateway/engine_guard.py:ro
       - type: bind
         source: ${GATEWAY_SNAPSHOT_CACHE:?Run make start}
         target: /cache
@@ -24,3 +26,26 @@ services:
       timeout: 4s
       retries: 3
       start_period: 30s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    depends_on: [inference]
+    restart: unless-stopped
+    networks: [engine, default]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      GATEWAY_UPSTREAM_URL: http://inference:8000
+      GATEWAY_UPSTREAM_KEY_FILE: /run/gateway/upstream.key
+      GATEWAY_CONFIG: /run/gateway/profile.json
+      GATEWAY_KEYS: /run/gateway/keys
+    volumes:
+      - ${GATEWAY_CONFIG:-./.gateway}:/run/gateway/profile.json:ro
+      - ${GATEWAY_STATE:-./.gateway}/keys:/run/gateway/keys:ro
+      - ${GATEWAY_STATE:-./.gateway}/upstream.key:/run/gateway/upstream.key:ro
+
+networks:
+  engine:
+    internal: true

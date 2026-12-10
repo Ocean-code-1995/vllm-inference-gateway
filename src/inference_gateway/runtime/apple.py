@@ -6,12 +6,14 @@ import plistlib
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..persistence import write_atomic
 from ..profiles.models import ModelServingProfile
+from .gateway import gateway_config, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 METAL_VERSION = "0.34.0"
@@ -65,19 +67,56 @@ def apple_loaded(identifier: str) -> str:
     return result.stdout.decode() if result.returncode == 0 else ""
 
 
-def port_free() -> None:
+def port_free(port: int) -> None:
     """Try binding the gateway’s loopback port before launching.
 
+    Args:
+        port: Local listener port.
     Returns:
         None if the bind succeeds. An occupied port raises ValueError.
     """
     with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
-            sock.bind(("127.0.0.1", 8000))
+            sock.bind(("127.0.0.1", port))
         except OSError as error:
             raise ValueError(
-                "Port 8000 is occupied. Inspect the existing service before starting."
+                f"Port {port} is occupied. Inspect the existing service before starting."
             ) from error
+
+
+def activate_job(identifier: str, job: Path, logfile: Path, port: int) -> None:
+    """Replace or reuse an owned launchd job.
+
+    Args:
+        identifier: Fully qualified launchd label.
+        job: Immutable deployment plist path.
+        logfile: Operator diagnostic log.
+        port: Listener to check before bootstrap.
+    Returns:
+        None when launchd has accepted the job.
+    """
+    domain = identifier.rsplit("/", 1)[0]
+    active = apple_loaded(identifier)
+    unloading = "state = SIGTERMed" in active
+    if active and not unloading and f"path = {job}\n" not in active:
+        run(["launchctl", "bootout", identifier])
+        unloading = True
+    if unloading:
+        # bootout can return before launchd releases the label and port.
+        deadline = time.monotonic() + 30
+        while apple_loaded(identifier):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Timed out unloading {identifier}. Inspect logs: tail {logfile}"
+                )
+            time.sleep(0.1)
+        active = ""
+    if not active:
+        port_free(port)
+        run(["launchctl", "bootstrap", domain, str(job)])
+    elif "state = running" not in active:
+        run(["launchctl", "kickstart", identifier])
 
 
 @dataclass
@@ -120,8 +159,10 @@ class AppleMetalRuntime:
         domain = f"gui/{os.getuid()}"
         identifier = f"{domain}/{label}"
         cfg = engine_config(profile, "127.0.0.1", model_dir)
+        cfg["port"] = 8001
+        secret = upstream_secret(self.root / ".gateway")
         directory = write_config(self.root / ".gateway/apple", cfg)
-        job = directory / "service.plist"
+        job = directory / "private-engine.plist"
         logfile = self.root / ".gateway/apple" / "serve.log"
         write_atomic(
             job,
@@ -133,6 +174,8 @@ class AppleMetalRuntime:
                         "-m",
                         "vllm.entrypoints.cli.main",
                         "serve",
+                        "--middleware",
+                        "engine_guard.EngineGuard",
                         "--config",
                         str(directory / "serve.yaml"),
                     ],
@@ -140,6 +183,8 @@ class AppleMetalRuntime:
                     "RunAtLoad": True,
                     "EnvironmentVariables": {
                         "HF_HUB_OFFLINE": "1",
+                        "PYTHONPATH": str(self.root / "src/inference_gateway/runtime"),
+                        "VLLM_API_KEY": secret.read_text().strip(),
                         "PATH": os.environ["PATH"],
                     },
                     "StandardOutPath": str(logfile),
@@ -147,28 +192,58 @@ class AppleMetalRuntime:
                 }
             ),
         )
-        active = apple_loaded(identifier)
-        unloading = "state = SIGTERMed" in active
-        if active and not unloading and f"path = {job}\n" not in active:
-            run(["launchctl", "bootout", identifier])
-            unloading = True
-        if unloading:
-            # bootout can return before launchd releases the label and port.
-            deadline = time.monotonic() + 30
-            while apple_loaded(identifier):
-                if time.monotonic() >= deadline:
-                    raise RuntimeError(
-                        f"Timed out unloading {identifier}. Inspect logs: tail {logfile}"
-                    )
-                time.sleep(0.1)
-            active = ""
-        if not active:
-            port_free()
-            run(["launchctl", "bootstrap", domain, str(job)])
-        elif "state = running" not in active:
-            run(["launchctl", "kickstart", identifier])
+        activate_job(identifier, job, logfile, 8001)
+        self.start_api(profile, label, domain)
+        return Service(identifier, f"tail {logfile} {logfile.with_name('api.log')}")
 
-        return Service(identifier, f"tail {logfile}")
+    def start_api(
+        self, profile: ModelServingProfile, engine_label: str, domain: str
+    ) -> None:
+        """Launch the authenticated listener with the launcher's environment.
+
+        Args:
+            profile: Validated serving settings.
+            engine_label: Repository-specific engine label.
+            domain: User launchd domain.
+        Returns:
+            None once the gateway job is registered.
+        """
+        state = self.root / ".gateway"
+        config = gateway_config(state, self.name, profile)
+        label = engine_label + ".api"
+        job = config.parent / "service.plist"
+        logfile = state / "apple/api.log"
+        write_atomic(
+            job,
+            plistlib.dumps(
+                {
+                    "Label": label,
+                    "ProgramArguments": [
+                        sys.executable,
+                        "-m",
+                        "uvicorn",
+                        "inference_gateway.api.app:from_environment",
+                        "--factory",
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        "8000",
+                        "--no-access-log",
+                    ],
+                    "WorkingDirectory": str(self.root),
+                    "RunAtLoad": True,
+                    "EnvironmentVariables": {
+                        "GATEWAY_CONFIG": str(config),
+                        "GATEWAY_KEYS": str(state / "keys"),
+                        "GATEWAY_UPSTREAM_URL": "http://127.0.0.1:8001",
+                        "GATEWAY_UPSTREAM_KEY_FILE": str(state / "upstream.key"),
+                    },
+                    "StandardOutPath": str(logfile),
+                    "StandardErrorPath": str(logfile),
+                }
+            ),
+        )
+        activate_job(f"{domain}/{label}", job, logfile, 8000)
 
     def status(self, service: Service) -> ServiceStatus:
         """Determine whether the launchd service can serve or is still starting.

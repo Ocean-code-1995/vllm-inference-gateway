@@ -2,6 +2,7 @@
 
 | Location | Why it lives here |
 | --- | --- |
+| `src/inference_gateway/api/` | The HTTP boundary owns authentication, discovery and streaming. `settings.py` defines operational limits and connection settings, `errors.py` owns error responses and request IDs, and `schemas/chat.py` validates messages. |
 | `src/inference_gateway/profiles/` | Models own validation. The loader selects operator YAML so an unconfigured profile can still enter first-use setup. |
 | `profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
 | `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
@@ -53,12 +54,15 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       feature-planning
       repo-architecture
       repository-automation
+  .dockerignore
   .github/
     workflows/
+      gateway-tests.yml
       skill-alignment.yml
   .gitignore
   AGENTS.md
   CLAUDE.md
+  Dockerfile.gateway
   Makefile
   README.md
   compose.yaml
@@ -68,16 +72,17 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         repository-structure.md
         vllm-concepts.md
       operations/
+        gateway-api.md
         startup.md
     index.md
     research/
       benchmark_dependencies.md
     review/
       archive/
+        authenticated-gateway.md
         runtime-lifecycle.md
         typed-launch-profiles.md
     todos/
-      authenticated-gateway.md
       gateway-and-console.md
       model-startup-plan.md
       test-console.md
@@ -88,6 +93,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       default.yaml
   pyproject.toml
   scripts/
+    gateway_keys.py
     profile_editor.py
     repository_structure.py
     serving.py
@@ -96,6 +102,22 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
   src/
     inference_gateway/
       __init__.py
+      api/
+        __init__.py
+        admission.py
+        app.py
+        auth.py
+        errors.py
+        routes/
+          __init__.py
+          chat.py
+          health.py
+          models.py
+        schemas/
+          __init__.py
+          chat.py
+        settings.py
+        upstream.py
       checkpoints.py
       persistence.py
       profiles/
@@ -106,10 +128,13 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         __init__.py
         apple.py
         contract.py
+        engine_guard.py
+        gateway.py
         nvidia.py
   tests/
     fixtures/
       profile-compatibility.json
+    test_gateway.py
     test_skill_alignment.py
     test_startup.py
   uv.lock

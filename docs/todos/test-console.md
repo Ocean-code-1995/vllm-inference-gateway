@@ -1,10 +1,14 @@
 # Plan for the TypeScript test console
 
-Proposed branch — `feat/test-console`. An operator should be able to send a prompt or supported image, see chunks arrive, stop generation, and distinguish a successful completion from a broken connection. The console will consume the [public gateway contract](authenticated-gateway.md).
+Proposed branch — `feat/test-console`. An operator should be able to send a prompt or supported image, see chunks arrive, stop generation, and distinguish a successful completion from a broken connection. The console will consume the [public gateway contract](../handbook/operations/gateway-api.md#public-api-contract).
 
 ## Review the existing UI first
 
-Once the donor repository is identified, inspect its license or reuse permissions, component boundaries, TypeScript settings, request code, stream parsing, abort handling, credential storage, image attachments, tests and relevant skills. Produce a short reuse/adapt/skip inventory with source paths, reasons and dependencies. Flag any contract decisions this reveals before finalizing the gateway branch. Review the proposed TypeScript or framework skills with the operator before transferring them. The framework and component selection are open pending that review.
+Reviewed Elumena's local frontend at `157b7a3` with working-tree changes. Use its separation of composer, request client and visible transcript, its stale-turn guard, and its test scenarios for fragmented bytes, partial output and early EOF. Sources under `src/frontend/` include `src/domain/session/chat.ts`, `src/transport/{stream,lifecycle,http}.ts`, `src/transport/stream.test.ts` and `playwright/chat.spec.ts`.
+
+Adapt Stop to abort one request and keep partial text. Use bearer auth, gateway request IDs, OpenAI deltas and the literal `[DONE]` marker. Convert local PNG/JPEG files to inline data URLs. Elumena's thread uploads, dataset state, agent actions, voice support and JSON-only completion protocol are application-specific.
+
+On the console branch, write gateway-specific `typescript` and `react-ui` skills covering strict types, validation at HTTP boundaries, safe rendering, request cancellation and deterministic browser tests. Elumena's license reserves copying rights. Reuse engineering patterns and confirm rights before copying original material.
 
 ## Implementation
 

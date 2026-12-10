@@ -1,6 +1,7 @@
 """Check streamed chat completions from the running local gateway."""
 
 import json
+import os
 import sys
 import time
 from urllib.error import HTTPError
@@ -15,7 +16,11 @@ def smoke_stream() -> None:
     Returns:
         None after multiple content chunks and the terminal event are received.
     """
-    with urlopen(f"{API}/models", timeout=5) as response:
+    token = os.environ.get("GATEWAY_API_KEY")
+    if not token:
+        raise ValueError("Set GATEWAY_API_KEY to an issued client credential.")
+    headers = {"Authorization": f"Bearer {token}"}
+    with urlopen(Request(f"{API}/models", headers=headers), timeout=5) as response:
         models = json.load(response)["data"]
     if not models:
         raise ValueError("The gateway has no loaded model.")
@@ -35,7 +40,7 @@ def smoke_stream() -> None:
     request = Request(
         f"{API}/chat/completions",
         json.dumps(payload).encode(),
-        {"Content-Type": "application/json", "Accept": "text/event-stream"},
+        {**headers, "Content-Type": "application/json", "Accept": "text/event-stream"},
     )
     started = time.monotonic()
     chunks = []

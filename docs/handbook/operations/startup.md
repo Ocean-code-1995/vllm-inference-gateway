@@ -7,6 +7,14 @@ Install Make, uv, and Python 3.10 or later. Run the launcher on the machine that
 | NVIDIA | Linux, a supported NVIDIA GPU and driver, NVIDIA Container Toolkit, Docker, and Docker Compose with GPU support. The Compose file pins the multi-architecture vLLM 0.34.0 image by digest. |
 | Apple | Apple Silicon, macOS 15 or later, a logged-in GUI session for launchd, and a native vllm-metal 0.34.0 environment. Set `VLLM_METAL_PYTHON` to that environment's Python if the launcher cannot find it beside `vllm`. See the [release installation guide](https://github.com/vllm-project/vllm-metal/blob/v0.34.0/docs/installation.md). |
 
+Issue a client key before starting the deployment. This captures the one-time secret in your current shell and makes it available to the streaming smoke client.
+
+```sh
+export GATEWAY_API_KEY="$(make -s key-issue)"
+```
+
+Each client can have its own key. The public ID is the portion between `gw_` and the first period. Revoke that ID with `make key-revoke KEY_ID=<id>`. Revocation applies to subsequent requests immediately. Keep issued secrets in your secret manager. The launcher stores client verifiers under `.gateway/keys/`.
+
 Run `make start` to detect the local target. Use `make start TARGET=nvidia` or `make start TARGET=apple` to select it explicitly.
 
 On first use, the bundled profile has no model selected. Choose **Configure a model**, enter its Hugging Face ID and revision, and choose text or text-and-image inputs. A branch or tag is resolved to a commit before confirmation. The launcher supports flat safetensors repositories with standard tokenizer and processor assets. For gated checkpoints, authenticate with Hugging Face or supply `HF_TOKEN` to the launcher. Keep secrets out of YAML.
@@ -44,14 +52,16 @@ For a longer model-loading deadline, use the same launcher directly:
 uv run --locked python scripts/start.py --target nvidia --profile production --non-interactive --timeout 1200
 ```
 
-The service binds to loopback on port 8000. Query `http://127.0.0.1:8000/v1/models` for the served name, then use it in a request to `/v1/chat/completions`. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
+The service binds to loopback on port 8000. Send `Authorization: Bearer <key>` to `/v1/models` for the served name and to `/v1/chat/completions` for generation. Use `/gateway/v1/models/<full-model-id>/capabilities` to check image input support. Limit probe routes `/healthz` and `/readyz` to infrastructure. For remote clients, terminate TLS at a reverse proxy in front of the loopback listener and forward only the authenticated routes. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
 
 Run `make smoke-stream` against the running server to discover its first advertised model and send a streamed chat request. The check prints the response and passes when it receives multiple content chunks and the final `[DONE]` event.
+
+See the [gateway API reference](gateway-api.md#public-api-contract) for request examples, limits and error handling.
 
 ## Recover or stop
 
 The last profile that passed readiness is stored in `.gateway/<target>/last-good.yaml`. After a failed rollout, copy that file to `profiles/<target>/recovery.yaml` and start with `PROFILE=recovery`. After a successful profile change, the prior successful profile is available in `previous.yaml` in the same state directory. Keep the model cache between runs.
 
-To stop NVIDIA serving, run `docker stop` with the inference container ID printed by the launcher. On Apple, use `launchctl list` to find the running gateway label, then run `launchctl bootout "gui/$(id -u)/<label>"` with that label. Starting again uses the selected profile and cached weights.
+To stop NVIDIA serving, identify this project’s gateway and inference containers with `docker ps` and stop both with `docker stop`. On Apple, use `launchctl list` to find the repository’s two labels. Run `launchctl bootout "gui/$(id -u)/<label>"` first for the label ending in `.api`, then for its matching engine label. Starting again uses the selected profile and cached weights.
 
 Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](../../todos/model-startup-plan.md).

@@ -8,7 +8,7 @@ The system is designed to run on NVIDIA DGX Spark as well as other CUDA-capable 
 
 ## Local startup
 
-Run `make start` for guided model selection on a supported host. See the [startup guide](docs/handbook/operations/startup.md) for runtime prerequisites, unattended deployment, and recovery.
+Issue a client key with `make key-issue`, then run `make start` for guided model selection on a supported host. See the [startup guide](docs/handbook/operations/startup.md) for runtime prerequisites, unattended deployment, and recovery.
 
 ## Goal
 

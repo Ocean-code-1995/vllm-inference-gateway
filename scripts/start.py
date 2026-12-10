@@ -13,6 +13,7 @@ from huggingface_hub import constants
 from profile_editor import choose
 from serving import deploy
 
+from inference_gateway.api.auth import require_keys
 from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
 from inference_gateway.persistence import save_yaml, write_atomic
 from inference_gateway.profiles.loader import read_profile
@@ -107,6 +108,7 @@ def start(args: argparse.Namespace) -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("Another gateway startup is in progress.") from exc
+        require_keys(STATE / "keys")
         runtime.preflight(cache, args.timeout)
         if edited:
             save_yaml(directory / "local.yaml", settings)

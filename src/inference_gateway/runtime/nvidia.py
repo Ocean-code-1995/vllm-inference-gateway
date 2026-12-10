@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..profiles.models import ModelServingProfile, NvidiaModelServingProfile
+from .gateway import gateway_config, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 
@@ -15,6 +16,7 @@ class NvidiaDockerRuntime:
 
     root: Path
     name = "nvidia"
+    build_timeout: int = 600
 
     @property
     def compose(self) -> list[str]:
@@ -34,6 +36,7 @@ class NvidiaDockerRuntime:
         Returns:
             None when the required runtime is available.
         """
+        self.build_timeout = timeout
         run(["nvidia-smi", "-L"], stdout=subprocess.DEVNULL)
         run(["docker", "compose", "version"], stdout=subprocess.DEVNULL)
         run(["docker", "info"], stdout=subprocess.DEVNULL)
@@ -42,7 +45,9 @@ class NvidiaDockerRuntime:
         env = dict(
             os.environ,
             GATEWAY_DEPLOYMENT=str(self.root / ".gateway"),
+            VLLM_API_KEY=upstream_secret(self.root / ".gateway").read_text().strip(),
             GATEWAY_SNAPSHOT_CACHE=str(cache),
+            GATEWAY_STATE=str(self.root / ".gateway"),
         )
         subprocess.run(
             self.compose
@@ -83,8 +88,19 @@ class NvidiaDockerRuntime:
             os.environ,
             GATEWAY_DEPLOYMENT=str(directory),
             GATEWAY_SNAPSHOT_CACHE=str(cache),
+            GATEWAY_STATE=str(self.root / ".gateway"),
         )
-        run(self.compose + ["up", "-d", "inference"], env=env)
+        env["GATEWAY_CONFIG"] = str(
+            gateway_config(self.root / ".gateway", self.name, profile)
+        )
+        env["VLLM_API_KEY"] = (
+            upstream_secret(self.root / ".gateway").read_text().strip()
+        )
+        run(
+            self.compose + ["up", "-d", "--build", "gateway"],
+            env=env,
+            timeout=self.build_timeout,
+        )
         service_id = run(
             self.compose + ["ps", "-aq", "inference"], env=env, capture_output=True
         ).stdout.strip()
