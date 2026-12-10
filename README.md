@@ -6,6 +6,10 @@ A production-oriented platform for deploying open-source language models behind 
 
 The system is designed to run on NVIDIA DGX Spark as well as other CUDA-capable GPU environments using Docker and vLLM.
 
+## Local startup
+
+Run `make start` for guided model selection on a supported host. See the [startup guide](docs/startup.md) for runtime prerequisites, unattended deployment, and recovery.
+
 ## Goal
 
 The goal is to provide more than a thin wrapper around `vllm serve`.
