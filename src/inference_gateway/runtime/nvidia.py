@@ -110,7 +110,8 @@ class NvidiaDockerRuntime:
             raise RuntimeError("Compose did not return an inference container ID.")
         return Service(
             service_id, f"docker logs {service_id}",
-            follow_logs=("docker", "logs", "--tail", "10", "--follow", service_id),
+            follow_logs=(*self.compose, "logs", "--no-color", "--no-log-prefix", "--tail", "10", "--follow", "gateway", "inference"),
+            follow_env=env,
         )
 
     def status(self, service: Service) -> ServiceStatus:

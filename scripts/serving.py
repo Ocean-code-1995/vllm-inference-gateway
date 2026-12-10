@@ -1,7 +1,11 @@
 """Shared readiness and recovery policy for a local model deployment."""
 
 from contextlib import ExitStack
+import os
+import sys
+import threading
 import subprocess
+from typing import BinaryIO
 import json
 import time
 import urllib.request
@@ -9,6 +13,7 @@ from pathlib import Path
 
 import yaml
 
+from inference_gateway.observability.terminal import render
 from inference_gateway.persistence import save_yaml, write_atomic
 from inference_gateway.profiles.models import ModelServingProfile
 from inference_gateway.runtime.contract import Runtime
@@ -30,6 +35,27 @@ def ready(model: str, base_url: str) -> bool:
             return result.get("ready") is True and result.get("model") == model
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def display_logs(pipe: BinaryIO, color: bool, log_file_labels: dict[str, str]) -> None:
+    """Print formatted gateway events and native diagnostics as they arrive.
+
+    Args:
+        pipe: Combined output stream from the log follower.
+        color: Whether the destination supports colored output.
+        log_file_labels: Files followed by tail and their operator-facing names.
+    Returns:
+        None when the follower closes its output.
+    """
+    headers = {f"==> {path} <==": label for path, label in log_file_labels.items()}
+    source = None
+    for raw in pipe:
+        line = raw.decode(errors="replace").rstrip("\r\n")
+        if line in headers:
+            source = headers[line]
+            continue
+        rendered = render(line, color)
+        print(f"[{source}] {rendered}" if source and rendered else rendered, flush=True)
 
 
 def deploy(
@@ -54,17 +80,34 @@ def deploy(
     Returns:
         The live log follower after readiness, or None for detached startup.
     """
+    start_time = time.perf_counter()
     service = runtime.ensure_started(profile, cache, model_dir)
     follower = None
     if log_session is not None and service.follow_logs:
         follower = log_session.enter_context(
-            subprocess.Popen(service.follow_logs, start_new_session=True)
+            subprocess.Popen(
+                service.follow_logs,
+                start_new_session=True,
+                env=service.follow_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
         )
+        assert follower.stdout is not None
+        color = (
+            sys.stdout.isatty()
+            and "NO_COLOR" not in os.environ
+            and os.getenv("TERM") != "dumb"
+        )
+        reader = threading.Thread(target=display_logs, args=(follower.stdout, color, service.log_file_labels))
+        reader.start()
+        log_session.callback(reader.join)
         log_session.callback(follower.terminate)
     logs = service.logs
     previous = state / runtime.name / "last-good.yaml"
+    log_hint = "" if follower is not None else f" Logs: {logs}"
     print(
-        f"Waiting for {profile.model} on {service.base_url}. Logs: {logs}",
+        f"Waiting for {profile.model} on {service.base_url}.{log_hint}",
         flush=True,
     )
     deadline = time.monotonic() + timeout
@@ -77,9 +120,16 @@ def deploy(
             if previous.exists() and yaml.safe_load(previous.read_text()) != settings:
                 write_atomic(previous.with_name("previous.yaml"), previous.read_bytes())
             save_yaml(previous, settings)
-            print(f"Ready: {service.base_url}/v1")
-            if runtime.name == "apple" and not (state.parent / "ui/dist/index.html").is_file():
-                print("To enable Model Test Chat, run make console-build, then run make start TARGET=apple again.")
+            print(
+                f"Ready: {service.base_url}/v1 ({time.perf_counter() - start_time:.1f} s)"
+            )
+            if (
+                runtime.name == "apple"
+                and not (state.parent / "ui/dist/index.html").is_file()
+            ):
+                print(
+                    "To enable Model Test Chat, run make console-build, then run make start TARGET=apple again."
+                )
             else:
                 print(
                     f"Open {service.base_url}/console/ in your browser, "

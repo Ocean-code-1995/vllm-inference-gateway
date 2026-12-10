@@ -249,6 +249,16 @@ class StartupTests(unittest.TestCase):
             )
         self.assertFalse((start.STATE / "apple/last-good.yaml").exists())
 
+    def test_terminal_labels_follow_tail_source_switches(self) -> None:
+        """Check model and gateway prefixes through repeated tail header switches.
+
+        Returns:
+            None once the output contains labeled lines without tail headers.
+        """
+        lines = b"==> /a dir/serve.log <==\nready\n==> /a dir/api.log <==\nrequest\n==> /a dir/serve.log <==\nworking\n"
+        serving.display_logs(io.BytesIO(lines), False, {"/a dir/serve.log": "model", "/a dir/api.log": "gateway"})
+        self.assertEqual(self.output.getvalue().splitlines(), ["[model] ready", "[gateway] request", "[model] working"])
+
     def test_interactive_logs_follow_until_session_closes(self) -> None:
         """Verify the log follower survives readiness and detaches on cleanup.
 
@@ -285,6 +295,26 @@ class StartupTests(unittest.TestCase):
             )
         self.assertEqual(probe.call_count, 2)
         self.assertTrue((start.STATE / "apple/last-good.yaml").is_file())
+
+    def test_gateway_revision_tracks_writer_and_ignores_terminal(self) -> None:
+        """Check which observability changes require gateway replacement.
+
+        Returns:
+            None once terminal and writer changes have distinct restart behavior.
+        """
+        package = self.root / "package"
+        (package / "api").mkdir(parents=True)
+        obs = package / "observability"
+        obs.mkdir()
+        (obs / "__init__.py").touch()
+        writer = obs / "events.py"
+        writer.write_text("version = 1")
+        original = apple.gateway_revision(package, False)
+        (obs / "terminal.py").write_text("color = True")
+        self.assertEqual(apple.gateway_revision(package, False), original)
+        self.assertNotEqual(apple.gateway_revision(package, True), original)
+        writer.write_text("version = 2")
+        self.assertNotEqual(apple.gateway_revision(package, False), original)
 
     def test_launchd_bootstrap_and_reuse(self) -> None:
         """Verify launchd identity, first-spawn classification and healthy reuse.
@@ -378,6 +408,7 @@ class StartupTests(unittest.TestCase):
         with patch.object(nvidia, "run") as run:
             run.return_value.stdout = "container-id\n"
             service = runtime.ensure_started(profile, cache, cache / "snapshot")
+            self.assertEqual(service.follow_logs[-2:], ("gateway", "inference"))
             up, lookup = run.call_args_list
             self.assertEqual(up.args[0], prefix + ["up", "-d", "--build", "gateway"])
             self.assertEqual(lookup.args[0], prefix + ["ps", "-aq", "inference"])

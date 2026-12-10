@@ -19,6 +19,25 @@ from .contract import Service, ServiceStatus, engine_config, run, write_config
 METAL_VERSION = "0.34.0"
 
 
+def gateway_revision(package: Path, console_available: bool) -> str:
+    """Fingerprint code loaded by the Apple gateway and its console mount.
+
+    Args:
+        package: Installed inference_gateway package directory.
+        console_available: Whether the built console is present at startup.
+    Returns:
+        Short digest used to identify the gateway launchd job configuration.
+    """
+    sources = sorted((package / "api").rglob("*.py"))
+    sources.extend(package / "observability" / name for name in ("__init__.py", "events.py"))
+    revision = hashlib.sha256()
+    for source in sources:
+        revision.update(source.relative_to(package).as_posix().encode() + b"\0")
+        revision.update(hashlib.sha256(source.read_bytes()).digest())
+    revision.update(bytes([console_available]))
+    return revision.hexdigest()[:16]
+
+
 def metal_python() -> str:
     """Locate an interpreter with the required vLLM Metal release.
 
@@ -119,8 +138,12 @@ def activate_job(identifier: str, job: Path, logfile: Path, port: int) -> None:
     if not active:
         port_free(port)
         run(["launchctl", "bootstrap", domain, str(job)])
+        print(f"Started {identifier}.")
     elif "state = running" not in active:
         run(["launchctl", "kickstart", identifier])
+        print(f"Restarted {identifier}.")
+    else:
+        print(f"Reusing {identifier}.")
 
 
 @dataclass
@@ -202,6 +225,7 @@ class AppleMetalRuntime:
         return Service(
             identifier, f"tail {logfile} {api_log}",
             follow_logs=("tail", "-n", "10", "-F", str(logfile), str(api_log)),
+            log_file_labels={str(logfile): "model", str(api_log): "gateway"},
         )
 
     def start_api(
@@ -220,11 +244,10 @@ class AppleMetalRuntime:
         config = gateway_config(state, self.name, profile)
         label = engine_label + ".api"
         # launchd keeps the old Python process when its plist identity is unchanged.
-        revision = hashlib.sha256()
-        for source in sorted((Path(__file__).resolve().parents[1] / "api").rglob("*.py")):
-            revision.update(source.read_bytes())
-        revision.update(str((self.root / "ui/dist/index.html").is_file()).encode())
-        job = config.parent / f"service-{revision.hexdigest()[:16]}.plist"
+        revision = gateway_revision(
+            Path(__file__).resolve().parents[1], (self.root / "ui/dist/index.html").is_file()
+        )
+        job = config.parent / f"service-{revision}.plist"
         logfile = state / "apple/api.log"
         write_atomic(
             job,
