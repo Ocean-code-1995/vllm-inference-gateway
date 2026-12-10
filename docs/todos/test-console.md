@@ -10,15 +10,18 @@ Adapt Stop to abort one request and keep partial text. Use bearer auth, gateway 
 
 On the console branch, write gateway-specific `typescript` and `react-ui` skills covering strict types, validation at HTTP boundaries, safe rendering, request cancellation and deterministic browser tests. Elumena's license reserves copying rights. Reuse engineering patterns and confirm rights before copying original material.
 
-## Implementation
+## Model Test Chat
 
-1. Serve a same-origin operator console. Discover the served model and load its capabilities. Show the resolved model and enable attachments only when image input is supported. Keep an operator-entered key in memory for the tab. A shared hosted console needs its own session design before it can hold server-side credentials.
-2. Put HTTP behavior in `ui/src/api/gatewayClient.ts`. Expose `listModels()`, `getCapabilities(modelId)`, and `streamChat(request, signal)`. Keep bearer headers, errors, request IDs and incremental SSE decoding in that module. Support events split across network reads, multiple events in one read, and UTF-8 characters split across chunks. External applications can use existing OpenAI-compatible clients. A separately packaged TypeScript SDK can be considered when another app needs this module.
-3. Build a model selector, prompt, conditional image attachment, Send, Stop and a response area. Use an AbortController for Stop. Show time to first visible text, elapsed time, content chunk count, finish reason and request ID. Label chunk counts accurately because a transport event may carry multiple tokens. Mark an early EOF as interrupted. See [browser Fetch streaming and cancellation](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API/Using_Fetch).
-4. Keep target selection, runtime startup and checkpoint downloads in the launcher. The browser sends the same requests on Apple and NVIDIA.
+Build one operator chat screen titled **Model Test Chat**. Keep the bearer key and conversation in tab memory. Discover the loaded model, show its name and offer image attachment only for verified image input. New chat clears history and draft. A refresh starts a new session.
 
-## Verification and delivery
+Show four editable examples in the empty conversation: explain the sky in two short sentences, extract Berlin and 18°C as JSON, remember Project Juniper and Thursday for a follow-up, and stream ten language-learning tips. Selecting a card fills the composer and leaves Send to the operator.
 
-Use deterministic stream fixtures to test delayed events, fragmented bytes, metadata-only deltas, the terminal marker, an abrupt disconnect and user cancellation. Browser tests should show incremental rendering before completion, avoid mixing a canceled response into the next request, handle 401 and 429 visibly, and keep the key out of persistent storage. Verify a text-only deployment disables image attachment.
+Send the complete visible history with each turn. Stop aborts that request and keeps its partial answer for follow-ups. Show time to first visible text under the reply. Omit agent traces, tool trees, context compression and automatic pruning.
 
-Exercise Send and Stop against the authenticated gateway on the M4 and correlate the UI request ID with the gateway log. Check on a verified vision deployment that an attached image reaches inference and influences the answer. Deliver the UI in its own PR so it can be disabled or reverted while programmatic API clients continue working.
+Count the exact next request (history, draft, attachments and chat template) through an authenticated gateway endpoint backed by the active engine tokenizer. Show used tokens / context window, counting and unavailable states. Reserve 256 tokens for the response and keep over-budget drafts editable with Send disabled.
+
+Render Markdown safely during streaming, including incomplete fences. Use monospace code with copy-original-text actions and highlighting for common language tags. Render standalone JSON objects and arrays as code while preserving original whitespace. Leave malformed output intact. Never execute model output or fetch model-supplied media.
+
+## Verification and closeout
+
+Exercise fragmented SSE, Stop followed by Send, interrupted responses, memory, capacity warnings, key failures, image capability gating, streamed Python indentation, raw JSON and clipboard fidelity in browser fixtures. Smoke-test the same interface against cached Qwen on the M4. Record outstanding hardware checks and, on acceptance, document access and session behavior in the gateway handbook.
