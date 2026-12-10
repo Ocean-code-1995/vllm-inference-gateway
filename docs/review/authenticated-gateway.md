@@ -1,6 +1,16 @@
 # Plan for the authenticated inference API
 
-Proposed branch — `feat/authenticated-gateway`. Applications keep a stable OpenAI-compatible base URL and supply their own gateway key. The current [smoke client](../../scripts/smoke_stream.py) becomes the first external consumer. The Elumena review confirmed the OpenAI chat contract. Its JSON-only event parser discards `[DONE]`. Relay SSE bytes incrementally, preserve terminal markers, and surface an interrupted response as incomplete. Disconnecting Stop must release the upstream generation slot. Keep request IDs available to clients and use inline image content.
+Implementation branch — `feat/authenticated-gateway`. Applications keep a stable OpenAI-compatible base URL and supply their own gateway key. The current [smoke client](../../scripts/smoke_stream.py) becomes the first external consumer. The Elumena review confirmed the OpenAI chat contract. Its JSON-only event parser discards `[DONE]`. Relay SSE bytes incrementally, preserve terminal markers, and surface an interrupted response as incomplete. Disconnecting Stop must release the upstream generation slot. Keep request IDs available to clients and use inline image content.
+
+## Review status
+
+Implemented on `feat/authenticated-gateway`; awaiting operator acceptance. The [startup guide](../handbook/operations/startup.md) covers key issuance, revocation and the authenticated smoke command.
+
+- All 26 local tests passed in the project environment and on Python 3.10. Fake-upstream checks cover validation before dispatch, revocation, per-key admission, incremental delivery before completion, cancellation, and interruption after the first delta. Static typing passed.
+- On the M4 MacBook Air with vLLM Metal 0.34.0 and cached `mlx-community/Qwen3-0.6B-4bit` revision `73e3e38d981303bc594367cd910ea6eb48349da8`, discovery, capabilities, JSON chat and repeated startup passed. The final count-to-five smoke request returned 10 content chunks and `[DONE]` in 0.54 seconds. Both listeners rejected unauthenticated model discovery. The engine rejected the gateway client credential, and revocation prevented reuse at the gateway.
+- The API image built successfully. Docker Compose with a temporary CPU stub verified readiness, authenticated inference and zero published engine ports. Live NVIDIA generation and two-image semantic acceptance remain in the [startup plan](../todos/model-startup-plan.md).
+
+On acceptance, update the operator handbook with the accepted public API contract, link the section here, and archive this record.
 
 ## Public contract
 
@@ -26,6 +36,20 @@ Define one Pydantic `ChatCompletionRequest` in `src/inference_gateway/api/schema
 The ellipsis stands for the encoded image bytes. A question and its photo travel in one message, with both items in the order the client supplied. The `image_url.url` field accepts an inline PNG or JPEG data URL.
 
 After authentication, validate the message shape, then check the selected deployment's capabilities. Accept plain text on both text-only and vision-language deployments. If a valid message contains an image, return HTTP 400 on a text-only deployment before calling vLLM. On an image-capable deployment, enforce its image limits and forward the ordered content through the same chat route, upstream client, and streaming implementation.
+
+## Implemented limits and client behavior
+
+The gateway binds to loopback on port 8000. Apple uses a separately credentialed engine on loopback port 8001. Compose publishes only the gateway port. The launcher checks for a client verifier before starting inference.
+
+| Setting | Initial value |
+| --- | --- |
+| Per-key admission, single gateway worker | 60 authenticated requests per rolling minute, two concurrent chat requests |
+| Chat request body | 8 MiB, 30 seconds to receive |
+| Image | Inline PNG or JPEG, 4 MiB decoded, four million pixels, one frame per image |
+| Images per request | Active profile limit; image capability is advertised after the background deployment probe succeeds |
+| Upstream transport | 3 seconds to connect or acquire a connection, 15 seconds to write, 90 seconds of read inactivity |
+
+Supply the full model ID in capability lookup, including its slash. Use `stream: true` for incremental SSE. Each response has an `X-Request-ID`. Before streaming begins, errors use an `error` object and `request_id`. For example, a missing bearer key returns HTTP 401 with `error.message` set to `Invalid bearer key.`. A stream that ends before `[DONE]` is incomplete.
 
 ## Implementation
 

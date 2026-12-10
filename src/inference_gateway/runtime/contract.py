@@ -64,7 +64,7 @@ class Runtime(Protocol):
 
 
 def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-    """Run a checked text-mode subprocess with a 30-second timeout.
+    """Run a checked text-mode subprocess with a default 30-second timeout.
 
     Args:
         argv: Executable and arguments in invocation order.
@@ -73,7 +73,8 @@ def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
     Returns:
         The completed process with text output when captured.
     """
-    return subprocess.run(argv, check=True, timeout=30, text=True, **kwargs)
+    kwargs.setdefault("timeout", 30)
+    return subprocess.run(argv, check=True, text=True, **kwargs)
 
 
 EngineConfig = TypedDict(

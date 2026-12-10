@@ -1,6 +1,6 @@
 # Plan for the TypeScript test console
 
-Proposed branch — `feat/test-console`. An operator should be able to send a prompt or supported image, see chunks arrive, stop generation, and distinguish a successful completion from a broken connection. The console will consume the [public gateway contract](authenticated-gateway.md).
+Proposed branch — `feat/test-console`. An operator should be able to send a prompt or supported image, see chunks arrive, stop generation, and distinguish a successful completion from a broken connection. The console will consume the [public gateway contract](../review/authenticated-gateway.md).
 
 ## Review the existing UI first
 

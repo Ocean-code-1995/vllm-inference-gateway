@@ -1,4 +1,4 @@
-export TARGET PROFILE NON_INTERACTIVE
+export TARGET PROFILE NON_INTERACTIVE KEY_ID
 
 .PHONY: start test smoke-stream
 start:
@@ -13,3 +13,10 @@ smoke-stream:
 .PHONY: docs-structure
 docs-structure:
 	@python3 scripts/repository_structure.py
+
+.PHONY: key-issue key-revoke
+key-issue:
+	@uv run --locked python scripts/gateway_keys.py issue
+
+key-revoke:
+	@uv run --locked python scripts/gateway_keys.py revoke "$$KEY_ID"
