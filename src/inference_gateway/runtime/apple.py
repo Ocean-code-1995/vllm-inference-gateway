@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..persistence import write_atomic
 from ..profiles.models import ModelServingProfile
-from .gateway import gateway_config, upstream_secret
+from .gateway import gateway_config, guard_revision, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 METAL_VERSION = "0.34.0"
@@ -33,6 +33,10 @@ def metal_python() -> str:
             candidate = Path(cli).resolve().with_name("python")
             if candidate.exists():
                 executable = str(candidate)
+    if not executable:
+        local_python = Path.home() / ".venv-vllm-metal" / "bin" / "python"
+        if local_python.is_file():
+            executable = str(local_python)
     if not executable:
         raise ValueError(
             "Install vllm-metal 0.34.0 and set VLLM_METAL_PYTHON to its Python executable."
@@ -162,7 +166,7 @@ class AppleMetalRuntime:
         cfg["port"] = 8001
         secret = upstream_secret(self.root / ".gateway")
         directory = write_config(self.root / ".gateway/apple", cfg)
-        job = directory / "private-engine.plist"
+        job = directory / f"private-engine-{guard_revision()}.plist"
         logfile = self.root / ".gateway/apple" / "serve.log"
         write_atomic(
             job,
@@ -194,7 +198,11 @@ class AppleMetalRuntime:
         )
         activate_job(identifier, job, logfile, 8001)
         self.start_api(profile, label, domain)
-        return Service(identifier, f"tail {logfile} {logfile.with_name('api.log')}")
+        api_log = logfile.with_name("api.log")
+        return Service(
+            identifier, f"tail {logfile} {api_log}",
+            follow_logs=("tail", "-n", "10", "-F", str(logfile), str(api_log)),
+        )
 
     def start_api(
         self, profile: ModelServingProfile, engine_label: str, domain: str
@@ -211,7 +219,12 @@ class AppleMetalRuntime:
         state = self.root / ".gateway"
         config = gateway_config(state, self.name, profile)
         label = engine_label + ".api"
-        job = config.parent / "service.plist"
+        # launchd keeps the old Python process when its plist identity is unchanged.
+        revision = hashlib.sha256()
+        for source in sorted((Path(__file__).resolve().parents[1] / "api").rglob("*.py")):
+            revision.update(source.read_bytes())
+        revision.update(str((self.root / "ui/dist/index.html").is_file()).encode())
+        job = config.parent / f"service-{revision.hexdigest()[:16]}.plist"
         logfile = state / "apple/api.log"
         write_atomic(
             job,

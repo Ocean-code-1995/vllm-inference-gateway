@@ -8,9 +8,9 @@ An operator should be able to start a model on either supported runtime and test
 | --- | --- |
 | [Runtime lifecycle](../review/archive/runtime-lifecycle.md) · `refactor/runtime-lifecycle` | Preserve current serving behavior while giving the launcher a typed interface to its two runtimes. |
 | [Authenticated gateway](../handbook/operations/gateway-api.md#public-api-contract) · `feat/authenticated-gateway` | Move the client endpoint behind bearer authentication and exercise it with the existing smoke test. |
-| [Test console](test-console.md) · `feat/test-console` | Exercise the same public routes from a browser using a small TypeScript client module. |
+| [Test console](../review/archive/test-console.md) · `feat/test-console` | Exercise the same public routes from a browser using a small TypeScript client module. |
 
-Base each branch on the accepted preceding work. The console plan records the Elumena review. Implement the TypeScript client, UI and adapted skills together on the console branch after gateway acceptance.
+The console review records the Elumena comparison and accepted implementation. Track the remaining [live NVIDIA console test](live-nvidia-console.md).
 
 ## Two paths through the system
 

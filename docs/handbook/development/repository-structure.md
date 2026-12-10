@@ -7,6 +7,7 @@
 | `profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
 | `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
 | `src/inference_gateway/checkpoints.py` and `persistence.py` | Both runtimes share checkpoint preparation and atomic file writes. |
+| `ui/` | The React test console owns the transcript, Markdown rendering and browser tests. Its TypeScript client calls the public gateway over HTTP. |
 | `scripts/` | The launcher coordinates profile editing, model preparation and readiness. The smoke client exercises the running HTTP endpoint. |
 | `Makefile`, `compose.yaml`, `pyproject.toml`, `uv.lock` | Root entry points define operator commands, the NVIDIA deployment and reproducible launcher dependencies. |
 | `tests/` | Startup, deployment compatibility and repository conventions can be checked without a live model. |
@@ -41,9 +42,13 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
           render_template.html
       feature-planning/
         SKILL.md
+      react-ui/
+        SKILL.md
       repo-architecture/
         SKILL.md
       repository-automation/
+        SKILL.md
+      typescript/
         SKILL.md
   .claude/
     skills/
@@ -52,11 +57,14 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       documentation-writing
       excalidraw-diagram
       feature-planning
+      react-ui
       repo-architecture
       repository-automation
+      typescript
   .dockerignore
   .github/
     workflows/
+      console-tests.yml
       gateway-tests.yml
       skill-alignment.yml
   .gitignore
@@ -81,11 +89,12 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       archive/
         authenticated-gateway.md
         runtime-lifecycle.md
+        test-console.md
         typed-launch-profiles.md
     todos/
       gateway-and-console.md
+      live-nvidia-console.md
       model-startup-plan.md
-      test-console.md
   profiles/
     apple/
       default.yaml
@@ -137,5 +146,22 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
     test_gateway.py
     test_skill_alignment.py
     test_startup.py
+  ui/
+    index.html
+    package-lock.json
+    package.json
+    playwright.config.ts
+    src/
+      App.tsx
+      Markdown.tsx
+      api/
+        gatewayClient.ts
+      main.tsx
+      style.css
+    tests/
+      chat.spec.ts
+      server.mjs
+    tsconfig.json
+    vite.config.ts
   uv.lock
 ```

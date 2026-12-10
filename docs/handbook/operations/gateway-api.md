@@ -11,6 +11,7 @@ Send `Authorization: Bearer <key>` on discovery, capability and chat requests. R
 | `GET /v1/models` | Read the served model ID from `data[].id`. |
 | `GET /gateway/v1/models/{alias}/capabilities` | Use the full ID including any slash. The response includes `inputs`, `images_per_request`, `max_model_len` and `streaming`. Image input is advertised after the deployment passes an image probe. |
 | `POST /v1/chat/completions` | Send a model ID and a nonempty message list. The default response is JSON. Set `stream` to `true` for server-sent events. |
+| `POST /gateway/v1/token-count` | Count the supplied chat prompt with the deployed tokenizer. Requires a client key. |
 | `GET /healthz` | Infrastructure liveness probe, accessible without a client key. |
 | `GET /readyz` | Infrastructure readiness probe. Returns 200 with the model ID when ready and 503 while unavailable. |
 
@@ -33,3 +34,21 @@ Read streamed events until `data: [DONE]`. An earlier end of stream means the re
 A single gateway worker admits 60 authenticated requests per key per rolling minute and two concurrent chats per key. A chat body can be up to 8 MiB and has 30 seconds to arrive. The gateway allows three seconds to connect to the engine or acquire a connection, 15 seconds to write, and 90 seconds of read inactivity.
 
 Each response carries `X-Request-ID`. Before streaming begins, gateway errors include `error.message` and `request_id`. Check the bearer key for 401, the model and message content for 400, the body size for 413, and per-key quotas for 429. For 503, check readiness and the deployment logs.
+
+## Test a model in the browser
+
+Have a gateway key ready before startup. To issue one, run `make -s key-issue` and save the value. On Apple Silicon, build the console with Node.js 24 and npm (`make console-build`), then run `make start TARGET=apple`. The NVIDIA gateway image builds the console during its Docker build. Once the service reports ready, open [Model Test Chat](http://127.0.0.1:8000/console/), enter the key and click **Connect**.
+
+Choose one of the four example cards to fill the draft, or type your own prompt. Click **Send** to run it. An image attachment control appears when the deployment advertises verified image input. The counter below the composer includes the conversation history, draft and chat template. If fewer than 256 tokens remain for a reply, shorten the draft or select **New chat**.
+
+Replies stream under the loaded model’s name. Code blocks and standalone JSON have a copy button. The badges beneath a completed reply show:
+
+| Badge | How to read it |
+| --- | --- |
+| First text | Seconds from sending the request until the browser receives its first visible text. |
+| Output tokens | Completion tokens reported by the runtime. Missing stream usage appears as unavailable. |
+| Tokens/s end-to-end | Output tokens divided by seconds from Send to stream completion, including the initial wait. Shown when the runtime reports usage. |
+
+**Stop** keeps the visible text for follow-up questions. Stopped and interrupted replies omit final usage and throughput. **New chat** clears the transcript and draft while keeping the connection. Refreshing or disconnecting clears the key and conversation.
+
+The authenticated `POST /gateway/v1/token-count` route accepts the chat request shape and returns `prompt_tokens` using the active engine's tokenizer and chat template.

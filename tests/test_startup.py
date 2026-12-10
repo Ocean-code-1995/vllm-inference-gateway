@@ -64,7 +64,7 @@ class StartupTests(unittest.TestCase):
         self.runtime.name = "apple"
         self.runtime.ensure_started.return_value = Service("test-job", "test logs")
         self.enter(patch.object(start, "select_runtime", return_value=self.runtime))
-        self.deploy = self.enter(patch.object(start, "deploy"))
+        self.deploy = self.enter(patch.object(start, "deploy", return_value=None))
         self.output = self.enter(contextlib.redirect_stdout(io.StringIO()))
 
     def enter(self, context: AbstractContextManager[Resource]) -> Resource:
@@ -248,6 +248,26 @@ class StartupTests(unittest.TestCase):
                 self.runtime, self.profile, self.root, self.root, 1, start.STATE
             )
         self.assertFalse((start.STATE / "apple/last-good.yaml").exists())
+
+    def test_interactive_logs_follow_until_session_closes(self) -> None:
+        """Verify the log follower survives readiness and detaches on cleanup.
+
+        Returns:
+            None once the disposable follower has exited.
+        """
+        log = self.root / "engine.log"
+        log.touch()
+        self.runtime.ensure_started.return_value = Service(
+            "test-job", str(log), follow_logs=("tail", "-n", "0", "-f", str(log))
+        )
+        self.runtime.status.return_value = "running"
+        with contextlib.ExitStack() as session, patch.object(serving, "ready", return_value=True):
+            follower = serving.deploy(
+                self.runtime, self.profile, self.root, self.root, 2, start.STATE, session
+            )
+            assert follower is not None
+            self.assertIsNone(follower.poll())
+        self.assertIsNotNone(follower.poll())
 
     def test_coordinator_waits_for_model_readiness(self) -> None:
         """Verify startup precedes HTTP probing and a healthy endpoint promotes the profile.

@@ -41,3 +41,11 @@ def gateway_config(state: Path, target: str, profile: ModelServingProfile) -> Pa
     path = state / "api" / hashlib.sha256(data).hexdigest() / "gateway.json"
     write_atomic(path, data)
     return path
+
+def guard_revision() -> str:
+    """Identify the engine middleware loaded when the vLLM process starts.
+
+    Returns:
+        Digest used to replace a service when its private routing policy changes.
+    """
+    return hashlib.sha256(Path(__file__).with_name("engine_guard.py").read_bytes()).hexdigest()[:16]

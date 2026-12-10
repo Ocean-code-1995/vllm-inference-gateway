@@ -1,5 +1,7 @@
 """Shared readiness and recovery policy for a local model deployment."""
 
+from contextlib import ExitStack
+import subprocess
 import json
 import time
 import urllib.request
@@ -37,7 +39,8 @@ def deploy(
     model_dir: Path,
     timeout: int,
     state: Path,
-) -> None:
+    log_session: ExitStack | None = None,
+) -> subprocess.Popen[bytes] | None:
     """Launch a model, verify its endpoint and promote the successful profile.
 
     Args:
@@ -47,10 +50,17 @@ def deploy(
         model_dir: Local checkpoint snapshot.
         timeout: Readiness deadline in seconds.
         state: Repository state directory containing per-target recovery files.
+        log_session: Interactive session owning the log follower through readiness and chat.
     Returns:
-        None after the service passes all applicable probes.
+        The live log follower after readiness, or None for detached startup.
     """
     service = runtime.ensure_started(profile, cache, model_dir)
+    follower = None
+    if log_session is not None and service.follow_logs:
+        follower = log_session.enter_context(
+            subprocess.Popen(service.follow_logs, start_new_session=True)
+        )
+        log_session.callback(follower.terminate)
     logs = service.logs
     previous = state / runtime.name / "last-good.yaml"
     print(
@@ -68,6 +78,13 @@ def deploy(
                 write_atomic(previous.with_name("previous.yaml"), previous.read_bytes())
             save_yaml(previous, settings)
             print(f"Ready: {service.base_url}/v1")
-            return
+            if runtime.name == "apple" and not (state.parent / "ui/dist/index.html").is_file():
+                print("To enable Model Test Chat, run make console-build, then run make start TARGET=apple again.")
+            else:
+                print(
+                    f"Open {service.base_url}/console/ in your browser, "
+                    "enter your gateway key, and click Connect to test the model."
+                )
+            return follower
         time.sleep(2)
     raise RuntimeError(f"Readiness timed out after {timeout}s. Inspect logs: {logs}")
