@@ -10,9 +10,9 @@ from pathlib import Path
 import httpx
 from starlette.types import Message
 
-from inference_gateway.api.admission import BODY_LIMIT
 from inference_gateway.api.app import create_app
 from inference_gateway.api.auth import issue, require_keys, revoke
+from inference_gateway.api.settings import AdmissionLimits, GatewayTimeouts
 from inference_gateway.api.upstream import vision_probe
 from inference_gateway.profiles.models import parse_profile
 
@@ -79,11 +79,19 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.incomplete = False
         await self.configure("text")
 
-    async def configure(self, inputs: str) -> None:
+    async def configure(
+        self,
+        inputs: str,
+        *,
+        limits: AdmissionLimits = AdmissionLimits(),
+        timeouts: GatewayTimeouts = GatewayTimeouts(),
+    ) -> None:
         """Set up a profile with a given input mode.
 
         Args:
             inputs: Text or image deployment selection.
+            limits: Admission policy for this fixture.
+            timeouts: Timing policy for this fixture.
         Returns:
             None after mounting the ASGI transport.
         """
@@ -99,7 +107,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             base_url="http://engine", transport=httpx.MockTransport(self.handle)
         )
         self.addAsyncCleanup(upstream.aclose)
-        self.app = create_app(parse_profile(settings, "apple"), self.keys, upstream)
+        self.app = create_app(
+            parse_profile(settings, "apple"),
+            self.keys,
+            upstream,
+            limits=limits,
+            timeouts=timeouts,
+        )
         self.client = httpx.AsyncClient(
             base_url="http://gateway", transport=httpx.ASGITransport(app=self.app)
         )
@@ -145,7 +159,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (
                 await self.client.post(
-                    route, headers=self.headers, content=b"x" * (BODY_LIMIT + 1)
+                    route,
+                    headers=self.headers,
+                    content=b"x" * (AdmissionLimits().body_bytes + 1),
                 )
             ).status_code,
             413,
@@ -412,3 +428,28 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             ).status_code,
             200,
         )
+
+    async def test_custom_gateway_policy(self) -> None:
+        """Apply nondefault operational settings through the HTTP boundary.
+
+        Returns:
+            None once the actual upstream timeout and client limits match the policy.
+        """
+        await self.configure(
+            "text",
+            limits=AdmissionLimits(body_bytes=64, requests_per_minute=2),
+            timeouts=GatewayTimeouts(discovery=1.5),
+        )
+        response = await self.client.get("/v1/models", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.calls[-1].extensions["timeout"]["read"], 1.5)
+        response = await self.client.post(
+            "/v1/chat/completions", content=b"x" * 65, headers=self.headers
+        )
+        self.assertEqual(response.status_code, 413)
+        response = await self.client.get("/v1/models", headers=self.headers)
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(
+            response.headers["x-request-id"], response.json()["request_id"]
+        )
+        self.assertEqual(len(self.calls), 1)

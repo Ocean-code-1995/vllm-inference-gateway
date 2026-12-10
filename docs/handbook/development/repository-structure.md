@@ -2,7 +2,7 @@
 
 | Location | Why it lives here |
 | --- | --- |
-| `src/inference_gateway/api/` | The HTTP boundary owns bearer authentication, per-client limits, chat schemas, model discovery and the streaming relay. |
+| `src/inference_gateway/api/` | The HTTP boundary owns authentication, discovery and streaming. `settings.py` defines operational limits and connection settings, `errors.py` owns error responses and request IDs, and `schemas/chat.py` validates messages. |
 | `src/inference_gateway/profiles/` | Models own validation. The loader selects operator YAML so an unconfigured profile can still enter first-use setup. |
 | `profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
 | `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
@@ -106,6 +106,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         admission.py
         app.py
         auth.py
+        errors.py
         routes/
           __init__.py
           chat.py
@@ -114,6 +115,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         schemas/
           __init__.py
           chat.py
+        settings.py
         upstream.py
       checkpoints.py
       persistence.py

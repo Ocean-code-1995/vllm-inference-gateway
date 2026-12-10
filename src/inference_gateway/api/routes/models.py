@@ -4,7 +4,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
-from ..admission import failure
+from ..errors import failure
 from ..upstream import Engine
 
 router = APIRouter()

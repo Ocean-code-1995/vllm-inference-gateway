@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from ..admission import failure
+from ..errors import failure
 from ..schemas.chat import ChatCompletionRequest
 from ..upstream import Engine, UpstreamStream
 

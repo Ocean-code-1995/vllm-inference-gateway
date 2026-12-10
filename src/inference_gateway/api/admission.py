@@ -2,66 +2,44 @@
 
 import logging
 import time
-import uuid
 from collections import deque
 from pathlib import Path
 
 import anyio
-from starlette.datastructures import Headers, MutableHeaders
-from starlette.responses import JSONResponse
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import authenticate
+from .errors import failure
+from .settings import AdmissionLimits, GatewayTimeouts
 
-BODY_LIMIT = 8 * 1024**2
 logger = logging.getLogger("uvicorn.error")
-
-
-def failure(status: int, message: str, request_id: str) -> JSONResponse:
-    """Create a safe client error envelope.
-
-    Args:
-        status: HTTP status.
-        message: Public diagnostic.
-        request_id: Correlation ID.
-    Returns:
-        OpenAI-style JSON response.
-    """
-    headers = {"x-request-id": request_id}
-    if status == 401:
-        headers["WWW-Authenticate"] = "Bearer"
-    if status == 429:
-        headers["Retry-After"] = "60"
-    return JSONResponse(
-        {
-            "error": {"message": message, "type": "gateway_error", "code": status},
-            "request_id": request_id,
-        },
-        status_code=status,
-        headers=headers,
-    )
 
 
 class Admission:
     """Single-worker admission limits shared by requests in one process."""
 
     def __init__(
-        self, app: ASGIApp, keys: Path, per_minute: int = 60, concurrent: int = 2
+        self,
+        app: ASGIApp,
+        keys: Path,
+        limits: AdmissionLimits,
+        timeouts: GatewayTimeouts,
     ) -> None:
         """Configure the request guard.
 
         Args:
             app: Protected service.
             keys: Verifier directory.
-            per_minute: Starts per key per rolling minute.
-            concurrent: Simultaneous chat requests per key.
+            limits: Per-client quotas and maximum body size.
+            timeouts: Request timing policy.
         Returns:
             None after initialization.
         """
         self.app = app
         self.keys = keys
-        self.per_minute = per_minute
-        self.concurrent = concurrent
+        self.limits = limits
+        self.timeouts = timeouts
         self.starts: dict[str, deque[float]] = {}
         self.active: dict[str, int] = {}
         self.sweep = 0.0
@@ -79,28 +57,14 @@ class Admission:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        rid = uuid.uuid4().hex
-        scope.setdefault("state", {})["request_id"] = rid
-
-        async def respond(event: Message) -> None:
-            """Attach correlation metadata to response headers.
-
-            Args:
-                event: Response event.
-            Returns:
-                None after forwarding the event.
-            """
-            if event["type"] == "http.response.start":
-                MutableHeaders(scope=event)["x-request-id"] = rid
-            await send(event)
-
+        rid = scope["state"]["request_id"]
         if scope["path"] in {"/healthz", "/readyz"}:
-            await self.app(scope, receive, respond)
+            await self.app(scope, receive, send)
             return
         credentials = Headers(scope=scope).getlist("authorization")
         key = authenticate(self.keys, credentials[0]) if len(credentials) == 1 else None
         if key is None:
-            await failure(401, "Invalid bearer key.", rid)(scope, receive, respond)
+            await failure(401, "Invalid bearer key.", rid)(scope, receive, send)
             return
         now = time.monotonic()
         if now >= self.sweep:
@@ -112,21 +76,21 @@ class Admission:
         while starts and starts[0] <= now - 60:
             starts.popleft()
         chat = scope["path"] == "/v1/chat/completions" and scope["method"] == "POST"
-        if len(starts) >= self.per_minute or (
-            chat and self.active.get(key, 0) >= self.concurrent
+        if len(starts) >= self.limits.requests_per_minute or (
+            chat and self.active.get(key, 0) >= self.limits.concurrent_chats
         ):
             await failure(429, "Client admission limit reached.", rid)(
-                scope, receive, respond
+                scope, receive, send
             )
             return
         starts.append(now)
         logger.info("gateway request_id=%s key_id=%s", rid, key)
         if not chat:
-            await self.app(scope, receive, respond)
+            await self.app(scope, receive, send)
             return
         self.active[key] = self.active.get(key, 0) + 1
         try:
-            await self.chat(scope, receive, respond, rid)
+            await self.chat(scope, receive, send, rid)
         finally:
             self.active[key] -= 1
             if not self.active[key]:
@@ -145,16 +109,18 @@ class Admission:
         """
         body = bytearray()
         try:
-            with anyio.fail_after(30):
+            with anyio.fail_after(self.timeouts.receive_body):
                 while True:
                     event = await receive()
                     if event["type"] == "http.disconnect":
                         return
                     chunk = event.get("body", b"")
-                    if len(body) + len(chunk) > BODY_LIMIT:
-                        await failure(413, "Request exceeds 8 MiB.", rid)(
-                            scope, receive, send
-                        )
+                    if len(body) + len(chunk) > self.limits.body_bytes:
+                        await failure(
+                            413,
+                            f"Request exceeds {self.limits.body_bytes / 1024**2:g} MiB.",
+                            rid,
+                        )(scope, receive, send)
                         return
                     body.extend(chunk)
                     if not event.get("more_body"):

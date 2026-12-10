@@ -1,27 +1,32 @@
 """Build the single-worker gateway for one immutable serving profile."""
 
 import json
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import anyio
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import Response
 from starlette.exceptions import HTTPException
 
 from ..profiles.models import ModelServingProfile, parse_profile
-from .admission import Admission, failure
+from .admission import Admission
 from .auth import require_keys
+from .errors import RequestIdMiddleware, invalid, routing_error
 from .routes import chat, health, models
+from .settings import AdmissionLimits, GatewaySettings, GatewayTimeouts
 from .upstream import Engine
 
 
 def create_app(
-    profile: ModelServingProfile, keys: Path, client: httpx.AsyncClient
+    profile: ModelServingProfile,
+    keys: Path,
+    client: httpx.AsyncClient,
+    *,
+    limits: AdmissionLimits = AdmissionLimits(),
+    timeouts: GatewayTimeouts = GatewayTimeouts(),
 ) -> FastAPI:
     """Construct the API around an owned upstream client.
 
@@ -29,10 +34,12 @@ def create_app(
         profile: Active model settings.
         keys: Directory of revocable client verifiers.
         client: Private upstream connection pool, closed at shutdown.
+        limits: Validated per-client quotas and request size limit.
+        timeouts: Body, discovery and monitor timing policy.
     Returns:
         Configured FastAPI application.
     """
-    engine = Engine(client, profile)
+    engine = Engine(client, profile, timeouts)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -59,33 +66,12 @@ def create_app(
         openapi_url=None,
         redirect_slashes=False,
     )
-    app.add_middleware(Admission, keys=keys)
+    app.add_middleware(Admission, keys=keys, limits=limits, timeouts=timeouts)
 
-    @app.exception_handler(RequestValidationError)
-    async def invalid(request: Request, exc: RequestValidationError) -> Response:
-        """Report invalid fields without reflecting user data.
-
-        Args:
-            request: Current request.
-            exc: Schema validation failure.
-        Returns:
-            Safe validation response.
-        """
-        return failure(400, "Invalid chat request.", request.state.request_id)
-
-    @app.exception_handler(HTTPException)
-    async def routing_error(request: Request, exc: HTTPException) -> Response:
-        """Format routing errors consistently.
-
-        Args:
-            request: Current request.
-            exc: HTTP routing error.
-        Returns:
-            Gateway error response.
-        """
-        return failure(
-            exc.status_code, "Request unavailable.", request.state.request_id
-        )
+    # Starlette runs the last middleware added first, including on admission failures.
+    app.add_middleware(RequestIdMiddleware)
+    app.exception_handler(RequestValidationError)(invalid)
+    app.exception_handler(HTTPException)(routing_error)
 
     app.state.engine = engine
     app.include_router(health.router)
@@ -100,15 +86,22 @@ def from_environment() -> FastAPI:
     Returns:
         Gateway with a credentialed, timeout-bounded private HTTP client.
     """
-    settings = json.loads(Path(os.environ["GATEWAY_CONFIG"]).read_text())
-    profile = parse_profile(settings["profile"], settings["target"])
-    secret = Path(os.environ["GATEWAY_UPSTREAM_KEY_FILE"]).read_text().strip()
+    settings = GatewaySettings.from_environment()
+    deployment = json.loads(settings.deployment_config.read_text())
+    profile = parse_profile(deployment["profile"], deployment["target"])
+    secret = settings.upstream_key_file.read_text().strip()
     if not secret:
         raise ValueError("Missing private upstream credential.")
     client = httpx.AsyncClient(
-        base_url=os.environ["GATEWAY_UPSTREAM_URL"],
+        base_url=str(settings.upstream_url),
         trust_env=False,
         headers={"Authorization": f"Bearer {secret}"},
-        timeout=httpx.Timeout(90, connect=3, pool=3, write=15),
+        timeout=settings.timeouts.upstream_timeout(),
     )
-    return create_app(profile, Path(os.environ["GATEWAY_KEYS"]), client)
+    return create_app(
+        profile,
+        settings.keys,
+        client,
+        limits=settings.admission,
+        timeouts=settings.timeouts,
+    )

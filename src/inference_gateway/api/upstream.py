@@ -11,6 +11,7 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from ..profiles.models import ModelServingProfile
+from .settings import GatewayTimeouts
 
 
 class UpstreamStream(StreamingResponse):
@@ -85,15 +86,22 @@ def vision_probe(model: str) -> dict[str, object]:
 class Engine:
     """Track discovery and successful vision probing for one deployment."""
 
-    def __init__(self, client: httpx.AsyncClient, profile: ModelServingProfile) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        profile: ModelServingProfile,
+        timeouts: GatewayTimeouts,
+    ) -> None:
         """Initialize verification state.
 
         Args:
             client: Authenticated internal HTTP client.
             profile: Immutable deployed profile.
+            timeouts: Discovery timeout and monitor cadence.
         Returns:
             None after initialization.
         """
+        self.timeouts = timeouts
         self.client = client
         self.profile = profile
         self.vision_verified = False
@@ -105,7 +113,7 @@ class Engine:
         Returns:
             Matching model cards, empty if discovery returned no match.
         """
-        response = await self.client.get("/v1/models", timeout=3)
+        response = await self.client.get("/v1/models", timeout=self.timeouts.discovery)
         response.raise_for_status()
         return [
             card for card in response.json()["data"] if card["id"] == self.profile.model
@@ -141,4 +149,4 @@ class Engine:
         """
         while True:
             await self.refresh()
-            await anyio.sleep(5)
+            await anyio.sleep(self.timeouts.probe_interval)
