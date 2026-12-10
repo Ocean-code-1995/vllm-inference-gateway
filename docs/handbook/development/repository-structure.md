@@ -75,7 +75,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
     review/
       archive/
         runtime-lifecycle.md
-      typed-launch-profiles.md
+        typed-launch-profiles.md
     todos/
       authenticated-gateway.md
       gateway-and-console.md
