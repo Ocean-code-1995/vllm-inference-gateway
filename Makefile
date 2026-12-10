@@ -20,3 +20,11 @@ key-issue:
 
 key-revoke:
 	@uv run --locked python scripts/gateway_keys.py revoke "$$KEY_ID"
+
+.PHONY: console-build console-dev
+console-build:
+	@npm --prefix ui ci
+	@npm --prefix ui run build
+
+console-dev:
+	@npm --prefix ui run dev

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..profiles.models import ModelServingProfile, NvidiaModelServingProfile
-from .gateway import gateway_config, upstream_secret
+from .gateway import gateway_config, guard_revision, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 
@@ -87,6 +87,7 @@ class NvidiaDockerRuntime:
         env = dict(
             os.environ,
             GATEWAY_DEPLOYMENT=str(directory),
+            GATEWAY_GUARD_REVISION=guard_revision(),
             GATEWAY_SNAPSHOT_CACHE=str(cache),
             GATEWAY_STATE=str(self.root / ".gateway"),
         )

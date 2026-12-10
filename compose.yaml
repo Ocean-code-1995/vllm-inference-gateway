@@ -2,6 +2,8 @@ services:
   inference:
     image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
     command: ["--config", "/deployment/serve.yaml", "--middleware", "engine_guard.EngineGuard"]
+    labels:
+      gateway.engine-guard: ${GATEWAY_GUARD_REVISION:-local}
     gpus: all
     shm_size: 2gb
     restart: unless-stopped

@@ -14,6 +14,8 @@ Give each function a docstring with a short behavioral summary, a Google-style `
 
 Read the skill that applies to the work. Maintain shared skills in `.agents/skills/`.
 
+- [TypeScript](.agents/skills/typescript/SKILL.md) for console request types and streaming transport.
+- [React UI](.agents/skills/react-ui/SKILL.md) for chat state, rendering and browser verification.
 - [Feature planning](.agents/skills/feature-planning/SKILL.md) for substantial changes, verification, and plan closeout after acceptance.
 - [Repository architecture](.agents/skills/repo-architecture/SKILL.md) for ownership across the API, runtime, deployment, and benchmarks.
 - [Repository automation](.agents/skills/repository-automation/SKILL.md) for scripts, hooks, and developer commands.

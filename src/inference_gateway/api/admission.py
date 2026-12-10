@@ -58,7 +58,9 @@ class Admission:
             await self.app(scope, receive, send)
             return
         rid = scope["state"]["request_id"]
-        if scope["path"] in {"/healthz", "/readyz"}:
+        if scope["path"] in {"/healthz", "/readyz"} or (
+            scope["method"] in {"GET", "HEAD"} and (scope["path"] == "/console" or scope["path"].startswith("/console/"))
+        ):
             await self.app(scope, receive, send)
             return
         credentials = Headers(scope=scope).getlist("authorization")
@@ -75,7 +77,7 @@ class Admission:
         starts = self.starts.setdefault(key, deque())
         while starts and starts[0] <= now - 60:
             starts.popleft()
-        chat = scope["path"] == "/v1/chat/completions" and scope["method"] == "POST"
+        chat = scope["path"] in {"/v1/chat/completions", "/gateway/v1/token-count"} and scope["method"] == "POST"
         if len(starts) >= self.limits.requests_per_minute or (
             chat and self.active.get(key, 0) >= self.limits.concurrent_chats
         ):

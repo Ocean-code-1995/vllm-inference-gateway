@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..persistence import write_atomic
 from ..profiles.models import ModelServingProfile
-from .gateway import gateway_config, upstream_secret
+from .gateway import gateway_config, guard_revision, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 METAL_VERSION = "0.34.0"
@@ -162,7 +162,7 @@ class AppleMetalRuntime:
         cfg["port"] = 8001
         secret = upstream_secret(self.root / ".gateway")
         directory = write_config(self.root / ".gateway/apple", cfg)
-        job = directory / "private-engine.plist"
+        job = directory / f"private-engine-{guard_revision()}.plist"
         logfile = self.root / ".gateway/apple" / "serve.log"
         write_atomic(
             job,
@@ -211,7 +211,12 @@ class AppleMetalRuntime:
         state = self.root / ".gateway"
         config = gateway_config(state, self.name, profile)
         label = engine_label + ".api"
-        job = config.parent / "service.plist"
+        # launchd keeps the old Python process when its plist identity is unchanged.
+        revision = hashlib.sha256()
+        for source in sorted((Path(__file__).resolve().parents[1] / "api").rglob("*.py")):
+            revision.update(source.read_bytes())
+        revision.update(str((self.root / "ui/dist/index.html").is_file()).encode())
+        job = config.parent / f"service-{revision.hexdigest()[:16]}.plist"
         logfile = state / "apple/api.log"
         write_atomic(
             job,

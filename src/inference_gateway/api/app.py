@@ -9,6 +9,7 @@ import anyio
 import httpx
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
+from starlette.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from ..profiles.models import ModelServingProfile, parse_profile
@@ -77,6 +78,9 @@ def create_app(
     app.include_router(health.router)
     app.include_router(models.router)
     app.include_router(chat.router)
+    console = Path("ui/dist")
+    if console.is_dir():
+        app.mount("/console", StaticFiles(directory=console, html=True), name="console")
     return app
 
 

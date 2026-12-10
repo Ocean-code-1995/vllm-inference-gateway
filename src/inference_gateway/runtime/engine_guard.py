@@ -50,6 +50,7 @@ class EngineGuard:
                 if route not in {
                     ("GET", "/v1/models"),
                     ("POST", "/v1/chat/completions"),
+                    ("POST", "/tokenize"),
                 }:
                     await Response(status_code=404)(scope, receive, send)
                     return

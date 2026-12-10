@@ -25,3 +25,7 @@ Render Markdown safely during streaming, including incomplete fences. Use monosp
 ## Verification and closeout
 
 Exercise fragmented SSE, Stop followed by Send, interrupted responses, memory, capacity warnings, key failures, image capability gating, streamed Python indentation, raw JSON and clipboard fidelity in browser fixtures. Smoke-test the same interface against cached Qwen on the M4. Record outstanding hardware checks and, on acceptance, document access and session behavior in the gateway handbook.
+
+## Implementation evidence
+
+The 28 Python tests and four Chromium fixture tests passed. The strict TypeScript build, Python type check, skill alignment and Docker gateway image build passed. On the M4 MacBook Air, Chromium displayed streamed text and stopped generation from cached `mlx-community/Qwen3-0.6B-4bit` (revision `73e3e38d981303bc594367cd910ea6eb48349da8`, vllm-metal 0.34.0). The tokenizer counted 15 prompt tokens for “Say hello.” with thinking disabled, matching completion usage. Live CUDA inference and a real image turn remain unverified.

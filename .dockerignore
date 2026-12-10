@@ -5,3 +5,9 @@
 !src/
 !src/**
 **/__pycache__/
+!ui/
+!ui/**
+ui/dist/
+ui/node_modules/
+ui/test-results/
+ui/playwright-report/

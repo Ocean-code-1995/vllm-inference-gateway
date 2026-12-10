@@ -130,6 +130,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.calls.append(request)
         if self.timeout:
             raise httpx.ReadTimeout("fake")
+        if request.url.path == "/tokenize":
+            return httpx.Response(self.status, json={"tokens": [10, 11], "count": 2})
         if request.url.path == "/v1/models":
             return httpx.Response(self.status, json={"data": [{"id": self.alias}]})
         if json.loads(request.content).get("stream"):
@@ -453,3 +455,20 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             response.headers["x-request-id"], response.json()["request_id"]
         )
         self.assertEqual(len(self.calls), 1)
+
+    async def test_token_count_uses_private_chat_template(self) -> None:
+        """Verify authenticated, validated counting with the same prompt used for chat.
+
+        Returns:
+            None after checking dispatch, template settings and the public result.
+        """
+        route = "/gateway/v1/token-count"
+        payload = {**self.payload, "chat_template_kwargs": {"enable_thinking": False}}
+        self.assertEqual((await self.client.post(route, json=payload)).status_code, 401)
+        invalid = await self.client.post(route, json=vision_probe(self.alias), headers=self.headers)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(self.calls)
+        result = await self.client.post(route, json={**payload, "max_tokens": 256}, headers=self.headers)
+        self.assertEqual(result.json(), {"prompt_tokens": 2})
+        self.assertEqual(self.calls[-1].url.path, "/tokenize")
+        self.assertEqual(json.loads(self.calls[-1].content), payload)
