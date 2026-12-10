@@ -1,5 +1,9 @@
+"""Exercise profile selection, model cache reuse and runtime readiness."""
+
 import argparse
 import contextlib
+from contextlib import AbstractContextManager
+from typing import TypeVar
 import io
 import json
 import sys
@@ -15,8 +19,18 @@ import start
 import profiles
 
 
+Resource = TypeVar("Resource")
+
+
 class StartupTests(unittest.TestCase):
-    def setUp(self):
+    """Exercise startup contracts against a disposable repository."""
+
+    def setUp(self) -> None:
+        """Prepare an isolated repository, model profile and mocked runtime.
+
+        Returns:
+            None. Fixture resources are registered for cleanup.
+        """
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -45,12 +59,25 @@ class StartupTests(unittest.TestCase):
         self.deploy = self.enter(patch.object(start, "deploy"))
         self.output = self.enter(contextlib.redirect_stdout(io.StringIO()))
 
-    def enter(self, context):
+    def enter(self, context: AbstractContextManager[Resource]) -> Resource:
+        """Enter a fixture context and register its cleanup with unittest.
+
+        Args:
+            context: Context manager for the lifetime of this test.
+
+        Returns:
+            The value produced by entering the context.
+        """
         result = context.__enter__()
         self.addCleanup(context.__exit__, None, None, None)
         return result
 
-    def test_first_use_cancel_and_unattended(self):
+    def test_first_use_cancel_and_unattended(self) -> None:
+        """Verify first-use cancellation and unattended failure leave no local profile.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         with patch("builtins.input", return_value="n"):
             start.start(self.args)
         self.assertIn("No model is configured", self.output.getvalue())
@@ -60,7 +87,12 @@ class StartupTests(unittest.TestCase):
         self.assertFalse((self.directory / "local.yaml").exists())
         self.runtime.assert_not_called()
 
-    def test_missing_named_and_invalid_saved_profile(self):
+    def test_missing_named_and_invalid_saved_profile(self) -> None:
+        """Check errors for missing, unsafe and malformed profile selections.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         self.args.profile = "typo"
         with self.assertRaises(FileNotFoundError):
             start.start(self.args)
@@ -71,7 +103,12 @@ class StartupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local.yaml"):
             profiles.read_profile(self.directory, None)
 
-    def test_first_confirmation_then_offline_restart(self):
+    def test_first_confirmation_then_offline_restart(self) -> None:
+        """Verify confirmation downloads once and a later start reuses local files.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         checkpoint = self.root / "cache" / "snapshot"
         checkpoint.mkdir(parents=True)
         files = [("config.json", 2), ("weights.safetensors", 2)]
@@ -98,7 +135,12 @@ class StartupTests(unittest.TestCase):
             )
         self.assertEqual(self.deploy.call_count, 2)
 
-    def test_canceled_edit_preserves_saved_profile(self):
+    def test_canceled_edit_preserves_saved_profile(self) -> None:
+        """Verify canceling an edit preserves the saved settings.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         profiles.save_yaml(self.directory / "local.yaml", self.profile)
         with (
             patch.object(start, "preview", return_value=("cached", [])),
@@ -113,7 +155,12 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(profiles.read_profile(self.directory, None)[1], self.profile)
         self.runtime.assert_not_called()
 
-    def test_incomplete_cache_and_failed_metadata(self):
+    def test_incomplete_cache_and_failed_metadata(self) -> None:
+        """Verify incomplete local data and failed Hub metadata yield unknown status.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         manifest = self.root / "manifest"
         manifest.write_text(json.dumps([["shard.safetensors", 10]]))
         with patch.object(
@@ -123,7 +170,12 @@ class StartupTests(unittest.TestCase):
         self.assertIn("Unknown", status)
         self.assertIsNone(files)
 
-    def test_modality_limits_and_checkpoint_compatibility(self):
+    def test_modality_limits_and_checkpoint_compatibility(self) -> None:
+        """Check per-modality limits and rejection of incompatible image checkpoints.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         cfg = serving.engine_config(self.profile, "apple", "/weights")
         self.assertTrue(cfg["language-model-only"])
         self.assertEqual(cfg["limit-mm-per-prompt"]["image"], 0)
@@ -143,7 +195,12 @@ class StartupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "text only"):
                 profiles.check_vision(vision, self.root, "apple")
 
-    def test_nvidia_unavailable_on_darwin_arm64(self):
+    def test_nvidia_unavailable_on_darwin_arm64(self) -> None:
+        """Verify Apple detection and rejection of NVIDIA on ARM macOS.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         with (
             patch("platform.system", return_value="Darwin"),
             patch("platform.machine", return_value="arm64"),
@@ -153,7 +210,12 @@ class StartupTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Linux"):
                 serving.detect("nvidia")
 
-    def test_exit_and_timeout_never_promote_failed_profile(self):
+    def test_exit_and_timeout_never_promote_failed_profile(self) -> None:
+        """Verify failed and timed-out starts preserve recovery state.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         with (
             patch.object(serving, "apple_loaded", side_effect=["", ""]),
             patch.object(serving, "port_free"),
@@ -171,7 +233,12 @@ class StartupTests(unittest.TestCase):
             serving.deploy("apple", self.profile, self.root, self.root, "/python", 1)
         self.assertFalse((start.STATE / "apple/last-good.yaml").exists())
 
-    def test_apple_waits_for_first_spawn(self):
+    def test_apple_waits_for_first_spawn(self) -> None:
+        """Verify a pending first launchd spawn can reach readiness.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         with (
             patch.object(
                 serving,
@@ -189,7 +256,12 @@ class StartupTests(unittest.TestCase):
         ):
             serving.deploy("apple", self.profile, self.root, self.root, "/python", 5)
 
-    def test_confirmed_healthy_profile_can_be_restored(self):
+    def test_confirmed_healthy_profile_can_be_restored(self) -> None:
+        """Verify both the previous and current successful profiles are retained.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         with (
             patch.object(
                 serving, "apple_loaded", side_effect=["", "state = running"] * 2
@@ -213,7 +285,12 @@ class StartupTests(unittest.TestCase):
             profiles.read_profile(directory, "last-good")[1]["max-model-len"], 512
         )
 
-    def test_vision_probe_sends_an_inline_image(self):
+    def test_vision_probe_sends_an_inline_image(self) -> None:
+        """Verify the probe sends an inline PNG and rejects an empty completion.
+
+        Returns:
+            None. Failed expectations raise an assertion error.
+        """
         with patch(
             "urllib.request.urlopen",
             return_value=io.BytesIO(b'{"choices":[{"message":{"content":"red"}}]}'),

@@ -12,10 +12,11 @@ import subprocess
 import time
 import urllib.request
 from pathlib import Path
+from typing import Any, TypedDict
 
 import yaml
 
-from profiles import save_yaml, write_atomic
+from profiles import Profile, save_yaml, write_atomic
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".gateway"
@@ -25,11 +26,28 @@ DOMAIN = f"gui/{os.getuid()}"
 COMPOSE = ["docker", "compose", "--project-directory", str(ROOT)]
 
 
-def run(argv, **kwargs):
+def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    """Run a checked text-mode subprocess with a 30-second timeout.
+
+    Args:
+        argv: Executable and arguments in invocation order.
+        **kwargs: Additional subprocess options such as env and capture_output.
+
+    Returns:
+        The completed process with text output when captured.
+    """
     return subprocess.run(argv, check=True, timeout=30, text=True, **kwargs)
 
 
-def detect(explicit):
+def detect(explicit: str | None) -> str:
+    """Resolve a target compatible with the local operating system.
+
+    Args:
+        explicit: Requested runtime, or None for host-based selection.
+
+    Returns:
+        The selected target name, apple or nvidia.
+    """
     if explicit and explicit not in {"apple", "nvidia"}:
         raise ValueError(f"Unknown target {explicit!r}. Choose apple or nvidia.")
     system = platform.system()
@@ -52,7 +70,12 @@ def detect(explicit):
     return target
 
 
-def metal_python():
+def metal_python() -> str:
+    """Locate an interpreter with the required vLLM Metal release.
+
+    Returns:
+        The absolute path of the verified interpreter.
+    """
     executable = os.getenv("VLLM_METAL_PYTHON")
     if not executable:
         cli = shutil.which("vllm")
@@ -77,7 +100,15 @@ def metal_python():
     return str(Path(executable).absolute())
 
 
-def check_runtime(target):
+def check_runtime(target: str) -> str | None:
+    """Verify the prerequisites for the selected runtime.
+
+    Args:
+        target: Selected local runtime, either apple or nvidia.
+
+    Returns:
+        The verified Metal interpreter path on Apple or None on NVIDIA.
+    """
     if target == "apple":
         return metal_python()
     run(["nvidia-smi", "-L"], stdout=subprocess.DEVNULL)
@@ -86,7 +117,16 @@ def check_runtime(target):
     return None
 
 
-def probe_cuda(cache, timeout):
+def probe_cuda(cache: Path, timeout: int) -> None:
+    """Run nvidia-smi inside the configured inference container.
+
+    Args:
+        cache: Directory containing the Hugging Face Hub cache.
+        timeout: Maximum probe duration in seconds.
+
+    Returns:
+        None when the container probe succeeds.
+    """
     # Compose requires both bind sources even though nvidia-smi needs no model files.
     cache.mkdir(parents=True, exist_ok=True)
     env = dict(
@@ -101,7 +141,35 @@ def probe_cuda(cache, timeout):
     )
 
 
-def engine_config(profile, target, model_path):
+EngineConfig = TypedDict(
+    "EngineConfig",
+    {
+        "model": str,
+        "served-model-name": list[str],
+        "host": str,
+        "port": int,
+        "max-model-len": int,
+        "limit-mm-per-prompt": dict[str, int],
+        "language-model-only": bool,
+        "gpu-memory-utilization": float,
+    },
+    total=False,
+)
+
+
+def engine_config(
+    profile: Profile, target: str, model_path: str | Path
+) -> EngineConfig:
+    """Translate launcher settings into a vLLM serving configuration.
+
+    Args:
+        profile: Validated or editable gateway settings keyed by their YAML names.
+        target: Selected local runtime, either apple or nvidia.
+        model_path: Checkpoint directory as seen by the serving process.
+
+    Returns:
+        Engine options including the model alias and per-modality limits.
+    """
     limits = {
         "image": profile.get("images-per-request", 1)
         if profile["inputs"] == "text-image"
@@ -109,7 +177,7 @@ def engine_config(profile, target, model_path):
         "video": 0,
         "audio": 0,
     }
-    cfg = {
+    cfg: EngineConfig = {
         "model": str(model_path),
         "served-model-name": [profile["model"]],
         "host": "0.0.0.0" if target == "nvidia" else "127.0.0.1",
@@ -124,7 +192,12 @@ def engine_config(profile, target, model_path):
     return cfg
 
 
-def apple_loaded():
+def apple_loaded() -> str:
+    """Inspect the gateway’s job in the user launchd domain.
+
+    Returns:
+        The launchctl status text or an empty string when lookup fails.
+    """
     result = subprocess.run(
         ["launchctl", "print", f"{DOMAIN}/{LABEL}"],
         check=False,
@@ -134,7 +207,12 @@ def apple_loaded():
     return result.stdout.decode() if result.returncode == 0 else ""
 
 
-def port_free():
+def port_free() -> None:
+    """Try binding the gateway’s loopback port before launching.
+
+    Returns:
+        None if the bind succeeds. An occupied port raises ValueError.
+    """
     with socket.socket() as sock:
         try:
             sock.bind(("127.0.0.1", 8000))
@@ -144,7 +222,15 @@ def port_free():
             ) from error
 
 
-def ready(model):
+def ready(model: str) -> bool:
+    """Probe local health and model discovery.
+
+    Args:
+        model: Model ID expected in the server’s advertised models.
+
+    Returns:
+        True when both probes succeed and the expected model is listed.
+    """
     try:
         with urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2):
             pass
@@ -156,12 +242,30 @@ def ready(model):
         return False
 
 
-def verify_image_request(model, timeout):
+def verify_image_request(model: str, timeout: float) -> None:
+    """Submit an inline PNG through the local chat endpoint.
+
+    Args:
+        model: Served model ID to probe.
+        timeout: HTTP timeout in seconds.
+
+    Returns:
+        None if the response contains a completion choice.
+    """
     # A small generated RGB PNG keeps acceptance independent of outbound image URLs.
     import struct
     import zlib
 
-    def chunk(kind, data):
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        """Encode a length-prefixed PNG chunk with its checksum.
+
+        Args:
+            kind: Four-byte PNG chunk type.
+            data: Chunk payload.
+
+        Returns:
+            The encoded chunk, including its length, type and CRC.
+        """
         return (
             struct.pack(">I", len(data))
             + kind
@@ -197,7 +301,27 @@ def verify_image_request(model, timeout):
             raise ValueError("Vision smoke request returned no completion.")
 
 
-def deploy(target, profile, cache, model_dir, executable, timeout):
+def deploy(
+    target: str,
+    profile: Profile,
+    cache: Path,
+    model_dir: Path,
+    executable: str | None,
+    timeout: int,
+) -> None:
+    """Launch the selected runtime and record the profile once ready.
+
+    Args:
+        target: Selected local runtime, either apple or nvidia.
+        profile: Validated or editable gateway settings keyed by their YAML names.
+        cache: Directory containing the Hugging Face Hub cache.
+        model_dir: Local directory containing the pinned snapshot.
+        executable: Metal interpreter path for Apple or None for NVIDIA.
+        timeout: Readiness deadline in seconds after launching the service.
+
+    Returns:
+        None after readiness and any requested image probe succeed.
+    """
     path = (
         Path("/cache") / model_dir.relative_to(cache)
         if target == "nvidia"
@@ -217,7 +341,12 @@ def deploy(target, profile, cache, model_dir, executable, timeout):
             COMPOSE + ["ps", "-aq", "inference"], env=env, capture_output=True
         ).stdout.strip()
 
-        def alive():
+        def alive() -> bool:
+            """Check whether the selected service can still reach readiness.
+
+            Returns:
+                True if Docker reports that the inference container is running.
+            """
             state = run(
                 ["docker", "inspect", "-f", "{{.State.Status}}", service_id],
                 capture_output=True,
@@ -262,7 +391,12 @@ def deploy(target, profile, cache, model_dir, executable, timeout):
         elif "state = running" not in active:
             run(["launchctl", "kickstart", f"{DOMAIN}/{LABEL}"])
 
-        def alive():
+        def alive() -> bool:
+            """Check whether the selected service can still reach readiness.
+
+            Returns:
+                True while the service is running or its first launchd spawn is pending.
+            """
             status = apple_loaded()
             # bootstrap returns while launchd is preparing the first spawn.
             return (

@@ -13,6 +13,7 @@ from huggingface_hub import constants
 from serving import ROOT, STATE, check_runtime, deploy, detect, probe_cuda
 
 from profiles import (
+    Profile,
     cached_files,
     check_vision,
     edit,
@@ -25,7 +26,16 @@ from profiles import (
 )
 
 
-def choose(profile, target):
+def choose(profile: Profile, target: str) -> Profile | None:
+    """Offer profile editing with a retry after validation or I/O errors.
+
+    Args:
+        profile: Settings used to seed the editor.
+        target: Selected local runtime, either apple or nvidia.
+
+    Returns:
+        Edited settings, or None when the operator cancels after an error.
+    """
     while True:
         try:
             return edit(profile, target)
@@ -35,9 +45,18 @@ def choose(profile, target):
                 return None
 
 
-def start(args):
+def start(args: argparse.Namespace) -> None:
+    """Coordinate profile selection, model retrieval and service readiness.
+
+    Args:
+        args: Parsed target, profile name, non-interactive flag and timeout in seconds.
+
+    Returns:
+        None on a successful launch or interactive cancellation.
+    """
     target = detect(args.target)
     directory = ROOT / "profiles" / target
+    profile: Profile | None
     path, profile = read_profile(directory, args.profile)
     edited = False
     if not profile.get("model"):
@@ -125,7 +144,12 @@ def start(args):
         deploy(target, profile, cache, model_dir, executable, args.timeout)
 
 
-def main():
+def main() -> int:
+    """Parse launcher arguments and translate startup outcomes to exit codes.
+
+    Returns:
+        Zero on success, one on startup failure, or 130 on interruption.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--target", choices=["apple", "nvidia"], default=os.getenv("TARGET") or None

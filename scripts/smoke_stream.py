@@ -9,7 +9,12 @@ from urllib.request import Request, urlopen
 API = "http://127.0.0.1:8000/v1"
 
 
-def smoke_stream():
+def smoke_stream() -> None:
+    """Stream a chat request against the first advertised local model.
+
+    Returns:
+        None after multiple content chunks and the terminal event are received.
+    """
     with urlopen(f"{API}/models", timeout=5) as response:
         models = json.load(response)["data"]
     if not models:

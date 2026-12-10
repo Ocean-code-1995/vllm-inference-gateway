@@ -13,10 +13,18 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 
-def validate_excalidraw(data: dict) -> list[str]:
-    """Validate Excalidraw JSON structure. Returns list of errors (empty = valid)."""
+def validate_excalidraw(data: dict[str, object]) -> list[str]:
+    """Check the scene type and top-level elements array.
+
+    Args:
+        data: Decoded Excalidraw scene.
+
+    Returns:
+        Structural errors, or an empty list for a renderable scene structure.
+    """
     errors: list[str] = []
 
     if data.get("type") != "excalidraw":
@@ -32,8 +40,17 @@ def validate_excalidraw(data: dict) -> list[str]:
     return errors
 
 
-def compute_bounding_box(elements: list[dict]) -> tuple[float, float, float, float]:
-    """Compute bounding box (min_x, min_y, max_x, max_y) across all elements."""
+def compute_bounding_box(
+    elements: list[dict[str, Any]],
+) -> tuple[float, float, float, float]:
+    """Compute scene bounds across visible elements and line points.
+
+    Args:
+        elements: Scene elements with positions and dimensions in scene units.
+
+    Returns:
+        Minimum x, minimum y, maximum x and maximum y, using an 800-by-600 fallback for an empty scene.
+    """
     min_x = float("inf")
     min_y = float("inf")
     max_x = float("-inf")
@@ -72,7 +89,17 @@ def render(
     scale: int = 2,
     max_width: int = 1920,
 ) -> Path:
-    """Render an .excalidraw file to PNG. Returns the output PNG path."""
+    """Render a scene through Chromium and save a PNG preview.
+
+    Args:
+        excalidraw_path: Source Excalidraw JSON file.
+        output_path: PNG destination, defaulting to the source with a .png suffix.
+        scale: Browser device scale factor.
+        max_width: Maximum viewport width in CSS pixels.
+
+    Returns:
+        Path of the written PNG.
+    """
     # Import playwright here so validation errors show before import errors
     try:
         from playwright.sync_api import sync_playwright
@@ -177,6 +204,11 @@ def render(
 
 
 def main() -> None:
+    """Parse command-line options and render the requested scene.
+
+    Returns:
+        None after printing the PNG path.
+    """
     parser = argparse.ArgumentParser(description="Render Excalidraw JSON to PNG")
     parser.add_argument("input", type=Path, help="Path to .excalidraw JSON file")
     parser.add_argument(
@@ -190,7 +222,11 @@ def main() -> None:
         "--scale", "-s", type=int, default=2, help="Device scale factor (default: 2)"
     )
     parser.add_argument(
-        "--width", "-w", type=int, default=1920, help="Max viewport width (default: 1920)"
+        "--width",
+        "-w",
+        type=int,
+        default=1920,
+        help="Max viewport width (default: 1920)",
     )
     args = parser.parse_args()
 
