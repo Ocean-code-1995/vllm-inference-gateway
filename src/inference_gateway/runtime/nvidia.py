@@ -1,0 +1,109 @@
+"""Containerized CUDA service managed by Docker Compose."""
+
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..profiles import Profile
+from .contract import Service, ServiceStatus, engine_config, run, write_config
+
+
+@dataclass
+class NvidiaDockerRuntime:
+    """Manage the repository's Compose inference service."""
+
+    root: Path
+    name = "nvidia"
+
+    @property
+    def compose(self) -> list[str]:
+        """Build a Compose command scoped to the original project directory.
+
+        Returns:
+            Argument prefix for all Compose calls.
+        """
+        return ["docker", "compose", "--project-directory", str(self.root)]
+
+    def preflight(self, cache: Path, timeout: int) -> None:
+        """Check Docker and CUDA prerequisites before downloading weights.
+
+        Args:
+            cache: Host cache used by the deployment.
+            timeout: Maximum time for the container GPU probe, in seconds.
+        Returns:
+            None when the required runtime is available.
+        """
+        run(["nvidia-smi", "-L"], stdout=subprocess.DEVNULL)
+        run(["docker", "compose", "version"], stdout=subprocess.DEVNULL)
+        run(["docker", "info"], stdout=subprocess.DEVNULL)
+        # Compose requires both bind sources even though nvidia-smi needs no model files.
+        cache.mkdir(parents=True, exist_ok=True)
+        env = dict(
+            os.environ,
+            GATEWAY_DEPLOYMENT=str(self.root / ".gateway"),
+            GATEWAY_SNAPSHOT_CACHE=str(cache),
+        )
+        subprocess.run(
+            self.compose
+            + [
+                "run",
+                "--rm",
+                "--no-deps",
+                "--entrypoint",
+                "nvidia-smi",
+                "inference",
+                "-L",
+            ],
+            env=env,
+            check=True,
+            timeout=timeout,
+        )
+
+    def ensure_started(self, profile: Profile, cache: Path, model_dir: Path) -> Service:
+        """Start or reuse the Compose deployment.
+
+        Args:
+            profile: Validated serving settings and model alias.
+            cache: Root of the shared checkpoint cache.
+            model_dir: Snapshot directory on the host.
+        Returns:
+            Owned service handle for readiness checks and diagnostics.
+        """
+        cfg = engine_config(
+            profile, "0.0.0.0", Path("/cache") / model_dir.relative_to(cache)
+        )
+        cfg["gpu-memory-utilization"] = profile["gpu-memory-utilization"]
+        directory = write_config(self.root / ".gateway/nvidia", cfg)
+        env = dict(
+            os.environ,
+            GATEWAY_DEPLOYMENT=str(directory),
+            GATEWAY_SNAPSHOT_CACHE=str(cache),
+        )
+        run(self.compose + ["up", "-d", "inference"], env=env)
+        service_id = run(
+            self.compose + ["ps", "-aq", "inference"], env=env, capture_output=True
+        ).stdout.strip()
+
+        if not service_id:
+            raise RuntimeError("Compose did not return an inference container ID.")
+        return Service(service_id, f"docker logs {service_id}")
+
+    def status(self, service: Service) -> ServiceStatus:
+        """Determine whether the container service can serve or is still starting.
+
+        Args:
+            service: Handle for this deployment.
+        Returns:
+            Current process lifecycle state.
+        """
+        result = run(
+            ["docker", "inspect", "-f", "{{.State.Status}}", service.identifier],
+            capture_output=True,
+        )
+        state = result.stdout.strip()
+        if state == "running":
+            return "running"
+        if state in {"created", "restarting"}:
+            return "starting"
+        return "exited"

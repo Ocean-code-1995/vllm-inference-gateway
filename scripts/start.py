@@ -10,9 +10,9 @@ from pathlib import Path
 
 import yaml
 from huggingface_hub import constants
-from serving import ROOT, STATE, check_runtime, deploy, detect, probe_cuda
+from serving import deploy
 
-from profiles import (
+from inference_gateway.profiles import (
     Profile,
     cached_files,
     check_vision,
@@ -24,6 +24,10 @@ from profiles import (
     validate,
     write_atomic,
 )
+from inference_gateway.runtime import select_runtime
+
+ROOT = Path(__file__).resolve().parents[1]
+STATE = ROOT / ".gateway"
 
 
 def choose(profile: Profile, target: str) -> Profile | None:
@@ -54,7 +58,8 @@ def start(args: argparse.Namespace) -> None:
     Returns:
         None on a successful launch or interactive cancellation.
     """
-    target = detect(args.target)
+    runtime = select_runtime(args.target, ROOT)
+    target = runtime.name
     directory = ROOT / "profiles" / target
     profile: Profile | None
     path, profile = read_profile(directory, args.profile)
@@ -122,9 +127,7 @@ def start(args: argparse.Namespace) -> None:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("Another gateway startup is in progress.") from exc
-        executable = check_runtime(target)
-        if target == "nvidia":
-            probe_cuda(cache, args.timeout)
+        runtime.preflight(cache, args.timeout)
         if edited:
             save_yaml(directory / "local.yaml", profile)
         try:
@@ -141,7 +144,7 @@ def start(args: argparse.Namespace) -> None:
                 )
             if files:
                 write_atomic(manifest, json.dumps(files).encode())
-        deploy(target, profile, cache, model_dir, executable, args.timeout)
+        deploy(runtime, profile, cache, model_dir, args.timeout, STATE)
 
 
 def main() -> int:
