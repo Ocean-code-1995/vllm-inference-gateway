@@ -1,0 +1,26 @@
+services:
+  inference:
+    image: vllm/vllm-openai:v0.34.0@sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1
+    command: ["--config", "/deployment/serve.yaml"]
+    gpus: all
+    shm_size: 2gb
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - type: bind
+        source: ${GATEWAY_SNAPSHOT_CACHE:?Run make start}
+        target: /cache
+        read_only: true
+      - type: bind
+        source: ${GATEWAY_DEPLOYMENT:?Run make start}
+        target: /deployment
+        read_only: true
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 3
+      start_period: 30s

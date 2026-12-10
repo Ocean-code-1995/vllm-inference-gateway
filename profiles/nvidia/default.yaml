@@ -1,0 +1,6 @@
+# First launch asks for a model and pins its revision before downloading.
+model: null
+revision: null
+inputs: text
+max-model-len: 4096
+gpu-memory-utilization: 0.85
