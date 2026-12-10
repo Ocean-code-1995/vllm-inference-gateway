@@ -2,7 +2,8 @@
 
 | Location | Why it lives here |
 | --- | --- |
-| `src/inference_gateway/api/` | The HTTP boundary owns authentication, discovery and streaming. `settings.py` defines operational limits and connection settings, `errors.py` owns error responses and request IDs, and `schemas/chat.py` validates messages. |
+| `src/inference_gateway/api/` | The HTTP boundary owns authentication, discovery and streaming. `settings.py` defines operational limits and connection settings, `errors.py` owns error responses and request IDs, `schemas/chat.py` validates messages, and `stream_stats.py` observes SSE outcomes and usage. Middleware and routes share one typed `RequestDiagnostics` per request. |
+| `src/inference_gateway/observability/` | The gateway writes structured records through `events.py`. The launcher uses `terminal.py` to display those records with optional color. |
 | `src/inference_gateway/profiles/` | Models own validation. The loader selects operator YAML so an unconfigured profile can still enter first-use setup. |
 | `profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
 | `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
@@ -89,6 +90,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       archive/
         authenticated-gateway.md
         runtime-lifecycle.md
+        structured-logging.md
         test-console.md
         typed-launch-profiles.md
     todos/
@@ -117,6 +119,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         app.py
         auth.py
         errors.py
+        request_diagnostics.py
         routes/
           __init__.py
           chat.py
@@ -126,8 +129,13 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
           __init__.py
           chat.py
         settings.py
+        stream_stats.py
         upstream.py
       checkpoints.py
+      observability/
+        __init__.py
+        events.py
+        terminal.py
       persistence.py
       profiles/
         __init__.py

@@ -66,5 +66,8 @@ To stop NVIDIA serving, identify this project’s gateway and inference containe
 
 Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](../../todos/model-startup-plan.md).
 
+## Follow live logs
 
-Interactive `make start` follows the last ten log lines and new output as the service becomes ready and while you use the console. On Apple this includes the native Metal and gateway logs. On NVIDIA it follows the inference container’s Docker logs. After readiness, press Ctrl-C to leave the log view and keep serving. Use `NON_INTERACTIVE=1` for a start that returns at readiness.
+Interactive `make start` follows the last ten log lines and new output as the service becomes ready and while you use the console. On Apple, `[model]` marks native Metal output and `[gateway]` marks gateway output. On NVIDIA it follows the gateway and inference containers’ Docker logs. After readiness, press Ctrl-C to leave the log view and keep serving. Use `NON_INTERACTIVE=1` for a start that returns at readiness.
+
+Match `chat_started` and `chat_finished` by request ID. The final outcome distinguishes a completed stream, a client disconnect and an upstream interruption even after HTTP 200. When available, the final record includes gateway time to first text and the engine’s output token count. Run `NO_COLOR=1 make start` for plain terminal output. Gateway events are stored as JSON without color codes.
