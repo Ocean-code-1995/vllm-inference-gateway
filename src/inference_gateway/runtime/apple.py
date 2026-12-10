@@ -34,6 +34,10 @@ def metal_python() -> str:
             if candidate.exists():
                 executable = str(candidate)
     if not executable:
+        local_python = Path.home() / ".venv-vllm-metal" / "bin" / "python"
+        if local_python.is_file():
+            executable = str(local_python)
+    if not executable:
         raise ValueError(
             "Install vllm-metal 0.34.0 and set VLLM_METAL_PYTHON to its Python executable."
         )
@@ -194,7 +198,11 @@ class AppleMetalRuntime:
         )
         activate_job(identifier, job, logfile, 8001)
         self.start_api(profile, label, domain)
-        return Service(identifier, f"tail {logfile} {logfile.with_name('api.log')}")
+        api_log = logfile.with_name("api.log")
+        return Service(
+            identifier, f"tail {logfile} {api_log}",
+            follow_logs=("tail", "-n", "10", "-F", str(logfile), str(api_log)),
+        )
 
     def start_api(
         self, profile: ModelServingProfile, engine_label: str, domain: str

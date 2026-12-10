@@ -108,7 +108,10 @@ class NvidiaDockerRuntime:
 
         if not service_id:
             raise RuntimeError("Compose did not return an inference container ID.")
-        return Service(service_id, f"docker logs {service_id}")
+        return Service(
+            service_id, f"docker logs {service_id}",
+            follow_logs=("docker", "logs", "--tail", "10", "--follow", service_id),
+        )
 
     def status(self, service: Service) -> ServiceStatus:
         """Determine whether the container service can serve or is still starting.

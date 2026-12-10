@@ -1,5 +1,6 @@
 """Start the selected local inference runtime."""
 
+from contextlib import ExitStack
 import argparse
 import fcntl
 import json
@@ -103,30 +104,41 @@ def start(args: argparse.Namespace) -> None:
 
     # Serialize confirmation-to-readiness changes across interactive and CI invocations.
     STATE.mkdir(exist_ok=True)
-    with (STATE / "start.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RuntimeError("Another gateway startup is in progress.") from exc
-        require_keys(STATE / "keys")
-        runtime.preflight(cache, args.timeout)
-        if edited:
-            save_yaml(directory / "local.yaml", settings)
-        try:
-            model_dir = cached_files(profile, cache, manifest)
-        except (OSError, ValueError):
-            model_dir = None
-        if model_dir is None:
-            model_dir = Path(snapshot(profile, cache))
-            if not (model_dir / "config.json").is_file() or not any(
-                model_dir.glob("*.safetensors")
-            ):
-                raise ValueError(
-                    "Snapshot requires config.json and safetensors weights."
-                )
-            if files:
-                write_atomic(manifest, json.dumps(files).encode())
-        deploy(runtime, profile, cache, model_dir, args.timeout, STATE)
+    with ExitStack() as session:
+        with (STATE / "start.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError("Another gateway startup is in progress.") from exc
+            require_keys(STATE / "keys")
+            runtime.preflight(cache, args.timeout)
+            if edited:
+                save_yaml(directory / "local.yaml", settings)
+            try:
+                model_dir = cached_files(profile, cache, manifest)
+            except (OSError, ValueError):
+                model_dir = None
+            if model_dir is None:
+                model_dir = Path(snapshot(profile, cache))
+                if not (model_dir / "config.json").is_file() or not any(
+                    model_dir.glob("*.safetensors")
+                ):
+                    raise ValueError(
+                        "Snapshot requires config.json and safetensors weights."
+                    )
+                if files:
+                    write_atomic(manifest, json.dumps(files).encode())
+            follower = deploy(
+                runtime, profile, cache, model_dir, args.timeout, STATE,
+                log_session=None if args.non_interactive else session,
+            )
+        if follower is not None and not args.non_interactive:
+            print("Following live logs. Press Ctrl-C to leave the logs and keep the model running.", flush=True)
+            try:
+                if follower.wait():
+                    raise RuntimeError("The live log viewer exited with an error.")
+            except KeyboardInterrupt:
+                print("\nDetached from logs. The gateway is still running.")
 
 
 def main() -> int:

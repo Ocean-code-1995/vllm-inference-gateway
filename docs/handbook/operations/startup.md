@@ -5,7 +5,7 @@ Install Make, uv, and Python 3.10 or later. Run the launcher on the machine that
 | Target | Runtime prerequisites |
 | --- | --- |
 | NVIDIA | Linux, a supported NVIDIA GPU and driver, NVIDIA Container Toolkit, Docker, and Docker Compose with GPU support. The Compose file pins the multi-architecture vLLM 0.34.0 image by digest. |
-| Apple | Apple Silicon, macOS 15 or later, a logged-in GUI session for launchd, and a native vllm-metal 0.34.0 environment. Set `VLLM_METAL_PYTHON` to that environment's Python if the launcher cannot find it beside `vllm`. See the [release installation guide](https://github.com/vllm-project/vllm-metal/blob/v0.34.0/docs/installation.md). |
+| Apple | Apple Silicon, macOS 15 or later, a logged-in GUI session for launchd, and a native vllm-metal 0.34.0 environment. The launcher checks `VLLM_METAL_PYTHON`, then the interpreter beside `vllm` on PATH, then `~/.venv-vllm-metal/bin/python`. See the [release installation guide](https://github.com/vllm-project/vllm-metal/blob/v0.34.0/docs/installation.md). |
 
 Issue a client key before starting the deployment. This captures the one-time secret in your current shell and makes it available to the streaming smoke client.
 
@@ -65,3 +65,6 @@ The last profile that passed readiness is stored in `.gateway/<target>/last-good
 To stop NVIDIA serving, identify this project’s gateway and inference containers with `docker ps` and stop both with `docker stop`. On Apple, use `launchctl list` to find the repository’s two labels. Run `launchctl bootout "gui/$(id -u)/<label>"` first for the label ending in `.api`, then for its matching engine label. Starting again uses the selected profile and cached weights.
 
 Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](../../todos/model-startup-plan.md).
+
+
+Interactive `make start` follows the last ten log lines and new output as the service becomes ready and while you use the console. On Apple this includes the native Metal and gateway logs. On NVIDIA it follows the inference container’s Docker logs. After readiness, press Ctrl-C to leave the log view and keep serving. Use `NON_INTERACTIVE=1` for a start that returns at readiness.
