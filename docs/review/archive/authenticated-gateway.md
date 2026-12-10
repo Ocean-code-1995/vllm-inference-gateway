@@ -1,16 +1,16 @@
 # Plan for the authenticated inference API
 
-Implementation branch — `feat/authenticated-gateway`. Applications keep a stable OpenAI-compatible base URL and supply their own gateway key. The current [smoke client](../../scripts/smoke_stream.py) becomes the first external consumer. The Elumena review confirmed the OpenAI chat contract. Its JSON-only event parser discards `[DONE]`. Relay SSE bytes incrementally, preserve terminal markers, and surface an interrupted response as incomplete. Disconnecting Stop must release the upstream generation slot. Keep request IDs available to clients and use inline image content.
+Implementation branch — `feat/authenticated-gateway`. Applications keep a stable OpenAI-compatible base URL and supply their own gateway key. The current [smoke client](../../../scripts/smoke_stream.py) becomes the first external consumer. The Elumena review confirmed the OpenAI chat contract. Its JSON-only event parser discards `[DONE]`. Relay SSE bytes incrementally, preserve terminal markers, and surface an interrupted response as incomplete. Disconnecting Stop must release the upstream generation slot. Keep request IDs available to clients and use inline image content.
 
 ## Review status
 
-Implemented on `feat/authenticated-gateway`; awaiting operator acceptance. The [startup guide](../handbook/operations/startup.md) covers key issuance, revocation and the authenticated smoke command.
+Accepted by the repository owner on 2026-12-10. See the [public API contract](../../handbook/operations/gateway-api.md#public-api-contract). The [startup guide](../../handbook/operations/startup.md) covers key issuance, revocation and the authenticated smoke command.
 
 - All 26 local tests passed in the project environment and on Python 3.10. Fake-upstream checks cover validation before dispatch, revocation, per-key admission, incremental delivery before completion, cancellation, and interruption after the first delta. Static typing passed.
 - On the M4 MacBook Air with vLLM Metal 0.34.0 and cached `mlx-community/Qwen3-0.6B-4bit` revision `73e3e38d981303bc594367cd910ea6eb48349da8`, discovery, capabilities, JSON chat and repeated startup passed. The final count-to-five smoke request returned 10 content chunks and `[DONE]` in 0.54 seconds. Both listeners rejected unauthenticated model discovery. The engine rejected the gateway client credential, and revocation prevented reuse at the gateway.
-- The API image built successfully. Docker Compose with a temporary CPU stub verified readiness, authenticated inference and zero published engine ports. Live NVIDIA generation and two-image semantic acceptance remain in the [startup plan](../todos/model-startup-plan.md).
+- The API image built successfully. Docker Compose with a temporary CPU stub verified readiness, authenticated inference and zero published engine ports. Live NVIDIA generation and two-image semantic acceptance remain in the [startup plan](../../todos/model-startup-plan.md).
 
-On acceptance, update the operator handbook with the accepted public API contract, link the section here, and archive this record.
+After the settings and error-response refactor, the suite passed all 27 tests, including nondefault admission limits and discovery timeouts.
 
 ## Public contract
 

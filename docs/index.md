@@ -3,6 +3,7 @@
 | Question | Where to look |
 | --- | --- |
 | How do I start a model or recover a deployment? | [Startup guide](handbook/operations/startup.md) |
+| How do I call the gateway or interpret a streamed response? | [Gateway API](handbook/operations/gateway-api.md#public-api-contract) |
 | Where does a change belong? | [Repository structure](handbook/development/repository-structure.md) |
 | What vLLM concepts should I learn? | [Concepts video](handbook/development/vllm-concepts.md) |
 | What are we planning or still verifying? | [To-dos](todos/) |

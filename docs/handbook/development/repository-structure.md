@@ -72,15 +72,16 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         repository-structure.md
         vllm-concepts.md
       operations/
+        gateway-api.md
         startup.md
     index.md
     research/
       benchmark_dependencies.md
     review/
       archive/
+        authenticated-gateway.md
         runtime-lifecycle.md
         typed-launch-profiles.md
-      authenticated-gateway.md
     todos/
       gateway-and-console.md
       model-startup-plan.md
