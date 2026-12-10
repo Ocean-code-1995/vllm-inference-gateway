@@ -30,7 +30,10 @@ test("example fills the draft, capacity warning preserves it, refresh clears the
   await expect(page.locator("input[type=file]")).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel("Gateway key")).toHaveValue("");
-  await expect(draft).toHaveValue("");
+  await expect(draft).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Remember a detail/ }),
+  ).toHaveCount(0);
 });
 test("unfinished Python and raw JSON preserve copy text", async ({ page }) => {
   await login(page);
@@ -62,6 +65,7 @@ test("Stop preserves the visible answer for follow-up and New chat clears histor
   await expect(page.locator(".answer")).toContainText("Partial reply");
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.locator(".answer")).toContainText("Stopped");
+  await expect(page.locator(".answer footer")).not.toContainText("tokens/s");
   await send(page, "continue");
   await expect(page.locator(".answer").last()).toContainText(
     '"role":"assistant","content":"Partial reply"',
@@ -78,10 +82,29 @@ test("show authentication, rate and interrupted-stream errors; allow a verified 
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("401");
   await login(page, "vision");
-  await expect(page.getByText("Attach image")).toBeVisible();
+  await expect(page.getByLabel("Attach image")).toBeVisible();
   await send(page, "rate");
   await expect(page.getByRole("alert")).toContainText("429");
   await send(page, "interrupt");
   await expect(page.locator(".answer").last()).toContainText("Interrupted");
   await expect(page.getByRole("alert")).toContainText("before [DONE]");
+});
+
+test("completed replies show final runtime usage and end-to-end speed for their own turn", async ({
+  page,
+}) => {
+  await login(page);
+  await send(page, "metrics");
+  await expect(page.locator(".answer small")).toHaveText("test");
+  await expect(page.locator(".question")).toHaveText("metrics");
+  const footers = page.locator(".answer footer");
+  await expect(footers.first().locator("span")).toHaveText([
+    /First text in [\d.]+ s/,
+    "17 output tokens",
+    /[\d.]+ tokens\/s end-to-end/,
+  ]);
+  await send(page, "missing usage");
+  await expect(footers.last()).toContainText("Output usage unavailable");
+  await expect(footers.last()).not.toContainText("tokens/s");
+  await expect(footers.first()).toContainText("17 output tokens");
 });

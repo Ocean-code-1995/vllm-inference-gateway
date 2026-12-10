@@ -89,12 +89,16 @@ createServer(async (req, res) => {
         : prompt === "unsafe"
           ? '<img src="https://invalid.example/a">'
           : JSON.stringify(body.messages);
+  const usage =
+    body.stream_options?.include_usage && prompt !== "missing usage"
+      ? 'data: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":17}}\r\n\r\n'
+      : "";
   const first = Buffer.from(frame(answer.slice(0, -3)));
   const split = prompt === "python" ? first.indexOf(Buffer.from("☕")) + 1 : 10;
   res.write(first.subarray(0, split));
   setTimeout(() => res.write(first.subarray(split)), 10);
   setTimeout(
-    () => res.end(frame(answer.slice(-3)) + "data: [DONE]\r\n\r\n"),
+    () => res.end(frame(answer.slice(-3)) + usage + "data: [DONE]\r\n\r\n"),
     350,
   );
 }).listen(18764, "127.0.0.1");

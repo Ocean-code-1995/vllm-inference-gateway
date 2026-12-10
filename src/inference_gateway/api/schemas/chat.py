@@ -55,12 +55,19 @@ class TemplateOptions(Payload):
     enable_thinking: bool
 
 
+class StreamOptions(Payload):
+    """Options for usage reporting in the completion stream."""
+
+    include_usage: bool
+
+
 class ChatCompletionRequest(Payload):
     """Supported OpenAI-compatible completion request."""
 
     model: str
     messages: list[ChatMessage] = Field(min_length=1)
     stream: bool = False
+    stream_options: StreamOptions | None = None
     max_tokens: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0, le=2)
     top_p: float | None = Field(default=None, gt=0, le=1)

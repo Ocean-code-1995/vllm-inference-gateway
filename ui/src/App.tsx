@@ -1,21 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   ArrowUp,
   ArrowUpRight,
   Braces,
-  Check,
-  ChevronRight,
   CircleStop,
   Fingerprint,
-  KeyRound,
+  Gauge,
+  Hash,
   ListOrdered,
   LoaderCircle,
-  MessageSquare,
-  Paperclip,
   Plus,
   SlidersHorizontal,
   Terminal,
+  Timer,
   X,
 } from "lucide-react";
 import {
@@ -63,6 +60,8 @@ type Turn = {
   answer: string;
   status: "streaming" | "complete" | "stopped" | "interrupted";
   latency?: number;
+  outputTokens?: number | null;
+  elapsed?: number;
 };
 type Counts = { input: Input; value: number | null; error?: string };
 function userMessage(text: string, images: Attachment[]): Message {
@@ -240,16 +239,23 @@ export function App() {
     const update = (patch: (t: Turn) => Turn) =>
       setTurns((prev) => prev.map((t) => (t.id === id ? patch(t) : t)));
     try {
-      await streamChat(key, input, controller.signal, (text) => {
-        if (!controller.signal.aborted)
-          update((t) => ({
-            ...t,
-            answer: t.answer + text,
-            latency: t.latency ?? (performance.now() - start) / 1000,
-          }));
-      });
+      const outputTokens = await streamChat(
+        key,
+        input,
+        controller.signal,
+        (text) => {
+          const latency = (performance.now() - start) / 1000;
+          if (!controller.signal.aborted)
+            update((t) => ({
+              ...t,
+              answer: t.answer + text,
+              latency: t.latency ?? latency,
+            }));
+        },
+      );
+      const elapsed = (performance.now() - start) / 1000;
       if (!controller.signal.aborted)
-        update((t) => ({ ...t, status: "complete" }));
+        update((t) => ({ ...t, status: "complete", outputTokens, elapsed }));
     } catch (e) {
       if (!controller.signal.aborted) {
         update((t) => ({ ...t, status: "interrupted" }));
@@ -272,81 +278,67 @@ export function App() {
       ),
     );
   }
+  if (!deployment) {
+    return (
+      <main className="start">
+        <form
+          className="access"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void unlock();
+          }}
+        >
+          <div className="mark">
+            <Terminal size={30} />
+          </div>
+          <h1>Model Test Chat</h1>
+          <label htmlFor="access">Gateway key</label>
+          <input
+            id="access"
+            type="password"
+            autoComplete="off"
+            autoFocus
+            disabled={connecting}
+            value={key}
+            placeholder="Enter your bearer key"
+            onChange={(e) => setKey(e.target.value)}
+          />
+          {error && (
+            <p role="alert" className="notice">
+              {error}
+            </p>
+          )}
+          <button disabled={connecting || !key.trim()}>
+            {connecting ? "Connecting…" : "Connect"} <ArrowUpRight size={16} />
+          </button>
+        </form>
+      </main>
+    );
+  }
   return (
     <div className="shell">
-      <header className="top">
-        <div className="bar">
-          <span className="brand-icon">
-            <Terminal size={19} />
-          </span>
-          <strong>Inference Gateway</strong>
-          <ChevronRight size={14} />
-          <span className="crumb">Console</span>
-          <button
-            className="new"
-            disabled={!turns.length && !draft && !images.length}
-            onClick={reset}
-          >
-            <Plus size={16} />
-            New chat
-          </button>
-        </div>
+      <header className="bar">
+        <span>
+          <Terminal size={17} /> Inference Gateway
+        </span>
+        <button
+          className="new"
+          disabled={!turns.length && !draft && !images.length}
+          onClick={reset}
+        >
+          <Plus size={14} /> New chat
+        </button>
+        <button
+          onClick={() => {
+            reset();
+            setDeployment(null);
+            setKey("");
+          }}
+        >
+          Disconnect
+        </button>
       </header>
-      <main>
-        <section className="heading">
-          <div>
-            <h1>Model Test Chat</h1>
-            <div className="model">
-              <i className={deployment ? "online" : ""} />
-              {deployment?.model ?? "No model connected"}
-            </div>
-          </div>
-          <div
-            className={"meter" + (over ? " warning" : "")}
-            aria-label="Context usage"
-          >
-            <small>Context window</small>
-            <strong>
-              {!deployment
-                ? "—"
-                : used === undefined
-                  ? "Counting…"
-                  : used === null
-                    ? "Count unavailable"
-                    : used.toLocaleString()}{" "}
-              <span>/ {deployment?.window.toLocaleString() ?? "—"} tokens</span>
-            </strong>
-            <progress
-              value={typeof used === "number" ? used : 0}
-              max={deployment?.window ?? 1}
-            />
-          </div>
-        </section>
-        {!deployment && (
-          <form
-            className="access"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void unlock();
-            }}
-          >
-            <KeyRound size={17} />
-            <label htmlFor="access">Gateway key</label>
-            <input
-              id="access"
-              type="password"
-              autoComplete="off"
-              disabled={connecting}
-              value={key}
-              placeholder="Enter your bearer key"
-              onChange={(e) => setKey(e.target.value)}
-            />
-            <button disabled={connecting || !key.trim()}>
-              {connecting ? "Connecting…" : "Connect"}
-              <ArrowUpRight size={14} />
-            </button>
-          </form>
-        )}
+      <main className="chat">
         <div
           className="transcript"
           onScroll={(e) => {
@@ -357,10 +349,10 @@ export function App() {
         >
           {!turns.length ? (
             <section className="examples">
-              <div className="section-label">
-                <span>Try a prompt</span>
-                <hr />
+              <div className="mark">
+                <Terminal size={36} />
               </div>
+              <h1>Model Test Chat</h1>
               <div className="grid">
                 {examples.map(({ title, prompt, icon: Icon }) => (
                   <button
@@ -374,7 +366,7 @@ export function App() {
                     <span className="card-icon">
                       <Icon size={20} />
                     </span>
-                    <ArrowUpRight className="card-arrow" size={16} />
+
                     <strong>{title}</strong>
                     <span className="excerpt">{prompt}</span>
                   </button>
@@ -385,16 +377,15 @@ export function App() {
             turns.map((t) => (
               <article key={t.id} className="turn">
                 <div className="question">
-                  <small>You</small>
                   <Markdown source={t.prompt} />
                   {t.images.map((img, i) => (
                     <img key={i} alt={img.name} src={img.url} />
                   ))}
                 </div>
                 <div className="answer">
-                  <small>
+                  <small title={deployment.model}>
                     <Terminal size={14} />
-                    Model
+                    {deployment.model.slice(deployment.model.lastIndexOf("/") + 1)}
                   </small>
                   {t.answer ? (
                     <Markdown source={t.answer} />
@@ -402,14 +393,32 @@ export function App() {
                     <LoaderCircle className="spin" size={16} />
                   ) : null}
                   <footer>
-                    {t.status === "stopped"
-                      ? "Stopped · "
-                      : t.status === "interrupted"
-                        ? "Interrupted · "
-                        : ""}
-                    {t.latency !== undefined
-                      ? `First text in ${t.latency.toFixed(2)} s`
-                      : ""}
+                    {t.status === "stopped" && <span>Stopped</span>}
+                    {t.status === "interrupted" && <span>Interrupted</span>}
+                    {t.latency !== undefined && (
+                      <span>
+                        <Timer size={13} /> First text in {t.latency.toFixed(2)}{" "}
+                        s
+                      </span>
+                    )}
+                    {t.status === "complete" && (
+                      <span>
+                        <Hash size={13} aria-hidden="true" />
+                        {t.outputTokens == null
+                          ? "Output usage unavailable"
+                          : `${t.outputTokens} output ${t.outputTokens === 1 ? "token" : "tokens"}`}
+                      </span>
+                    )}
+                    {t.status === "complete" &&
+                      t.outputTokens != null &&
+                      t.elapsed !== undefined &&
+                      t.elapsed > 0 && (
+                        <span>
+                          <Gauge size={13} />{" "}
+                          {(t.outputTokens / t.elapsed).toFixed(1)} tokens/s
+                          end-to-end
+                        </span>
+                      )}
                   </footer>
                 </div>
               </article>
@@ -456,29 +465,12 @@ export function App() {
                 <X size={12} />
               </button>
             ))}
-            <textarea
-              aria-label="Message"
-              ref={composer}
-              value={draft}
-              placeholder="Write a message…"
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <div className="tools">
+            <div className="entry">
               {deployment?.imageLimit ? (
-                <label className="attach">
-                  <Paperclip size={15} />
-                  Attach image
+                <label className="attach" title="Attach image">
+                  <Plus size={16} />
                   <input
+                    aria-label="Attach image"
                     type="file"
                     multiple
                     accept="image/png,image/jpeg"
@@ -489,49 +481,63 @@ export function App() {
                     }}
                   />
                 </label>
-              ) : (
-                <span className="text-mode">
-                  <MessageSquare size={14} /> Text chat
+              ) : null}
+              <textarea
+                rows={1}
+                aria-label="Message"
+                ref={composer}
+                value={draft}
+                placeholder="Write a message…"
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <div className="tools">
+                <span className="model" title={deployment.model}>
+                  {deployment.model}
                 </span>
-              )}
-              {sending ? (
-                <button className="send" onClick={stop}>
-                  <CircleStop size={16} /> Stop
-                </button>
-              ) : (
-                <button
-                  className="send"
-                  disabled={!canSend}
-                  onClick={() => void send()}
-                >
-                  Send <ArrowUp size={16} />
-                </button>
-              )}
+                {sending ? (
+                  <button
+                    className="send"
+                    aria-label="Stop"
+                    title="Stop"
+                    onClick={stop}
+                  >
+                    <CircleStop size={19} />
+                  </button>
+                ) : (
+                  <button
+                    className="send"
+                    aria-label="Send"
+                    title="Send"
+                    disabled={!canSend}
+                    onClick={() => void send()}
+                  >
+                    <ArrowUp size={19} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
           <div className="foot">
-            <span>
-              <Activity size={13} />{" "}
-              {sending
-                ? "Streaming"
-                : deployment
-                  ? "Connected"
-                  : "Disconnected"}
+            <span aria-label="Context usage">
+              <Gauge size={13} />{" "}
+              {typeof used === "number"
+                ? used.toLocaleString()
+                : used === null
+                  ? "Count unavailable"
+                  : "Counting…"}{" "}
+              / {deployment.window.toLocaleString()} tokens
             </span>
-            <span>
-              Enter to send <b>·</b> Shift + Enter for a new line
-            </span>
-            {deployment && (
-              <button
-                onClick={() => {
-                  reset();
-                  setDeployment(null);
-                  setKey("");
-                }}
-              >
-                <Check size={12} /> Disconnect
-              </button>
-            )}
+            <span>Enter to send · Shift + Enter for a new line</span>
           </div>
         </section>
       </main>

@@ -100,10 +100,11 @@ export async function streamChat(
   input: Input,
   signal: AbortSignal,
   onText: (delta: string) => void,
-): Promise<void> {
+): Promise<number | null> {
   const res = await request("/v1/chat/completions", key, signal, {
     ...input,
     stream: true,
+    stream_options: { include_usage: true },
     max_tokens: REPLY_TOKENS,
   });
   if (
@@ -113,6 +114,7 @@ export async function streamChat(
     throw new Error("Expected a chat stream.");
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
+  let outputTokens: number | null = null;
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -128,11 +130,24 @@ export async function streamChat(
           .map((line) => line.slice(5).replace(/^ /, ""))
           .join("\n");
         if (!data) continue;
-        if (data.trim() === "[DONE]") return;
+        if (data.trim() === "[DONE]") return outputTokens;
         const event = record(JSON.parse(data));
         if (event.error) throw new Error("Model stream reported an error.");
         if (!Array.isArray(event.choices))
           throw new Error("Invalid stream event.");
+        if (
+          event.usage &&
+          typeof event.usage === "object" &&
+          "completion_tokens" in event.usage
+        ) {
+          const count = event.usage.completion_tokens;
+          if (
+            typeof count === "number" &&
+            Number.isSafeInteger(count) &&
+            count >= 0
+          )
+            outputTokens = count;
+        }
         for (const choice of event.choices) {
           const content = record(record(choice).delta).content;
           if (typeof content === "string" && content) onText(content);
