@@ -30,6 +30,7 @@ The launcher reads `profiles/<target>/<name>.yaml` when you set `PROFILE=<name>`
 | YAML key | Accepted value |
 | --- | --- |
 | `model` | Hugging Face repository ID. The bundled `null` value triggers first-use setup. |
+| `public-model-name` | Optional client-facing name such as `chat-model`. Omit it to serve the checkpoint repository ID. |
 | `revision` | Pinned commit SHA of 40 lowercase hexadecimal characters. The interactive editor can resolve a branch or tag for you. |
 | `inputs` | `text` or `text-image`. |
 | `max-model-len` | Positive integer context limit in tokens. |
@@ -37,6 +38,8 @@ The launcher reads `profiles/<target>/<name>.yaml` when you set `PROFILE=<name>`
 | `gpu-memory-utilization` | Required on NVIDIA. Use a numeric fraction greater than zero and at most one. Omit this key on Apple. |
 
 Use YAML numbers for numeric settings. Quoted numbers, booleans in active numeric fields, and unknown keys cause validation errors. In unattended mode the launcher reports the profile path and invalid field before downloading weights. Existing profiles and recovery files work directly. To reuse an existing NVIDIA deployment, preserve the numeric spelling of the GPU fraction when it is a whole number (`1` or `1.0`), since its serialized type contributes to deployment identity.
+
+To keep client requests the same across Apple and NVIDIA, set `public-model-name: chat-model` in both profiles. Keep each target’s own Hugging Face ID in `model` and its pinned commit in `revision`. After startup, send `"model": "chat-model"` to either gateway. Changing the public name reconfigures serving and reuses the same cached weights.
 
 ## Unattended operation
 

@@ -8,7 +8,7 @@ Send `Authorization: Bearer <key>` on discovery, capability and chat requests. R
 
 | Method and path | Result |
 | --- | --- |
-| `GET /v1/models` | Read the served model ID from `data[].id`. |
+| `GET /v1/models` | Read the served model ID from `data[].id`. This is the profile’s `public-model-name` when configured, otherwise its checkpoint repository ID. |
 | `GET /gateway/v1/models/{alias}/capabilities` | Use the full ID including any slash. The response includes `inputs`, `images_per_request`, `max_model_len` and `streaming`. Image input is advertised after the deployment passes an image probe. |
 | `POST /v1/chat/completions` | Send a model ID and a nonempty message list. The default response is JSON. Set `stream` to `true` for server-sent events. |
 | `POST /gateway/v1/token-count` | Count the supplied chat prompt with the deployed tokenizer. Requires a client key. |

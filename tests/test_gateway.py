@@ -100,7 +100,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             None after mounting the ASGI transport.
         """
         settings = {
-            "model": self.alias,
+            "model": "org/checkpoint-weights",
+            "public-model-name": self.alias,
             "revision": "a" * 40,
             "inputs": inputs,
             "max-model-len": 256,
@@ -197,6 +198,24 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             response.json()["request_id"], response.headers["x-request-id"]
         )
         self.assertFalse(self.calls)
+
+    async def test_public_name_is_used_for_discovery_readiness_and_requests(self) -> None:
+        """Verify public discovery and reject a private checkpoint ID on client routes.
+
+        Returns:
+            None after the public name resolves and private names are rejected.
+        """
+        await self.app.state.engine.refresh()
+        models = await self.client.get("/v1/models", headers=self.headers)
+        self.assertEqual([card["id"] for card in models.json()["data"]], [self.alias])
+        self.assertEqual((await self.client.get("/readyz")).json()["model"], self.alias)
+        for route in ("/v1/chat/completions", "/gateway/v1/token-count"):
+            response = await self.client.post(route, json=self.payload, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(json.loads(self.calls[-1].content)["model"], self.alias)
+            rejected = await self.client.post(route, headers=self.headers,
+                json={**self.payload, "model": "org/checkpoint-weights"})
+            self.assertEqual(rejected.status_code, 400)
 
     async def test_discovery_vision_and_errors(self) -> None:
         """Expose capabilities only after a real image probe and preserve message order.

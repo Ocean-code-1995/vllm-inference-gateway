@@ -29,5 +29,5 @@ async def ready(request: Request) -> Response:
     """
     engine: Engine = request.app.state.engine
     if engine.available:
-        return JSONResponse({"ready": True, "model": engine.profile.model})
+        return JSONResponse({"ready": True, "model": engine.profile.served_model_name})
     return JSONResponse({"ready": False}, status_code=503)

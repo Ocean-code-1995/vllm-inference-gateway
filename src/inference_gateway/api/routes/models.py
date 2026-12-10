@@ -43,7 +43,7 @@ async def capabilities(alias: str, request: Request) -> Response:
     """
     engine: Engine = request.app.state.engine
     profile = engine.profile
-    if alias != profile.model:
+    if alias != profile.served_model_name:
         return failure(404, "Unknown model.", request.state.request_id)
     return JSONResponse(
         {
