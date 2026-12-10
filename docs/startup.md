@@ -31,6 +31,8 @@ uv run --locked python scripts/start.py --target nvidia --profile production --n
 
 The service binds to loopback on port 8000. Query `http://127.0.0.1:8000/v1/models` for the served name, then use it in a request to `/v1/chat/completions`. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
 
+Run `make smoke-stream` against the running server to discover its first advertised model and send a streamed chat request. The check prints the response and passes when it receives multiple content chunks and the final `[DONE]` event.
+
 ## Recover or stop
 
 The last profile that passed readiness is stored in `.gateway/<target>/last-good.yaml`. After a failed rollout, copy that file to `profiles/<target>/recovery.yaml` and start with `PROFILE=recovery`. After a successful profile change, the prior successful profile is available in `previous.yaml` in the same state directory. Keep the model cache between runs.
