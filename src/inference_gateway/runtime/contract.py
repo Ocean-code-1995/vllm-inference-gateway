@@ -119,7 +119,7 @@ def engine_config(
     }
     cfg: EngineConfig = {
         "model": str(model_path),
-        "served-model-name": [profile.model],
+        "served-model-name": [profile.served_model_name],
         "host": host,
         "port": 8000,
         "max-model-len": profile.max_model_len,

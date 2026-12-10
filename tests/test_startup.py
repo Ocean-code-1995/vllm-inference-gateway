@@ -127,7 +127,7 @@ class StartupTests(unittest.TestCase):
             patch.object(start, "preview", return_value=("missing", files)),
             patch(
                 "builtins.input",
-                side_effect=["y", "org/checkpoint", "a" * 40, "", "256", ""],
+                side_effect=["y", "org/checkpoint", "a" * 40, "", "256", "", ""],
             ),
             patch.object(start, "snapshot", return_value=str(checkpoint)) as download,
         ):
@@ -295,6 +295,24 @@ class StartupTests(unittest.TestCase):
             )
         self.assertEqual(probe.call_count, 2)
         self.assertTrue((start.STATE / "apple/last-good.yaml").is_file())
+
+    def test_same_public_name_for_target_specific_checkpoints(self) -> None:
+        """Keep separate checkpoint paths and expose one model name on both targets.
+
+        Returns:
+            None after verifying the engine configuration and saved profile values.
+        """
+        for target in ("apple", "nvidia"):
+            checkpoint = f"org/{target}-weights"
+            settings = {**self.settings, "model": checkpoint, "public-model-name": "chat-model"}
+            if target == "nvidia":
+                settings["gpu-memory-utilization"] = 0.8
+            profile = parse_profile(settings, target)
+            model_dir = self.root / checkpoint
+            cfg = engine_config(profile, "127.0.0.1", model_dir)
+            self.assertEqual(cfg["model"], str(model_dir))
+            self.assertEqual(cfg["served-model-name"], ["chat-model"])
+            self.assertEqual(profile.yaml_settings(), settings)
 
     def test_gateway_revision_tracks_writer_and_ignores_terminal(self) -> None:
         """Check which observability changes require gateway replacement.

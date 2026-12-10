@@ -107,7 +107,7 @@ def deploy(
     previous = state / runtime.name / "last-good.yaml"
     log_hint = "" if follower is not None else f" Logs: {logs}"
     print(
-        f"Waiting for {profile.model} on {service.base_url}.{log_hint}",
+        f"Waiting for {profile.served_model_name} on {service.base_url}.{log_hint}",
         flush=True,
     )
     deadline = time.monotonic() + timeout
@@ -115,7 +115,7 @@ def deploy(
         status = runtime.status(service)
         if status == "exited":
             raise RuntimeError(f"Serving process is unavailable. Inspect logs: {logs}")
-        if status == "running" and ready(profile.model, service.base_url):
+        if status == "running" and ready(profile.served_model_name, service.base_url):
             settings = profile.yaml_settings()
             if previous.exists() and yaml.safe_load(previous.read_text()) != settings:
                 write_atomic(previous.with_name("previous.yaml"), previous.read_bytes())

@@ -128,7 +128,7 @@ class Engine:
         response = await self.client.get("/v1/models", timeout=self.timeouts.discovery)
         response.raise_for_status()
         return [
-            card for card in response.json()["data"] if card["id"] == self.profile.model
+            card for card in response.json()["data"] if card["id"] == self.profile.served_model_name
         ]
 
     async def refresh(self) -> None:
@@ -145,7 +145,7 @@ class Engine:
             elif self.profile.inputs == "text-image" and not self.vision_verified:
                 self.available = False
                 response = await self.client.post(
-                    "/v1/chat/completions", json=vision_probe(self.profile.model)
+                    "/v1/chat/completions", json=vision_probe(self.profile.served_model_name)
                 )
                 response.raise_for_status()
                 self.vision_verified = bool(response.json()["choices"])
@@ -158,7 +158,7 @@ class Engine:
         if self.available != self.last_ready:
             emit("model_ready" if self.available else "model_unavailable",
                  logging.INFO if self.available else logging.WARNING,
-                 model=self.profile.model, target=self.target, reason=None if self.available else reason)
+                 model=self.profile.served_model_name, target=self.target, reason=None if self.available else reason)
             self.last_ready = self.available
 
     async def monitor(self) -> None:

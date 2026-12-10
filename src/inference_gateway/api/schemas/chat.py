@@ -81,7 +81,7 @@ class ChatCompletionRequest(Payload):
         Returns:
             None for a supported request.
         """
-        if self.model != profile.model:
+        if self.model != profile.served_model_name:
             raise ValueError("Unknown model.")
         images = [
             item.image_url.url

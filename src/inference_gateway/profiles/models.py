@@ -14,6 +14,10 @@ class ModelServingProfile(BaseModel):
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
 
     model: str
+    public_model_name: str | None = Field(
+        default=None, alias="public-model-name", max_length=256,
+        pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$",
+    )
     revision: str = Field(min_length=40, max_length=40, pattern=r"^[a-f0-9]{40}$")
     inputs: Literal["text", "text-image"]
     max_model_len: int = Field(alias="max-model-len", gt=0)
@@ -21,6 +25,15 @@ class ModelServingProfile(BaseModel):
     images_per_request: object = Field(
         default=None, alias="images-per-request", validate_default=True
     )
+
+    @property
+    def served_model_name(self) -> str:
+        """Resolve the model identifier exposed to API clients.
+
+        Returns:
+            The configured public name or, by default, the checkpoint repository ID.
+        """
+        return self.public_model_name or self.model
 
     @field_validator("model")
     @classmethod

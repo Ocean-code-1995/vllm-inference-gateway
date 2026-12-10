@@ -67,6 +67,12 @@ def edit(profile: ProfileSettings, target: str) -> ModelServingProfile:
         result["gpu-memory-utilization"] = float(
             ask("GPU memory fraction", profile.get("gpu-memory-utilization", 0.85))
         )
+    public_name = ask(
+        "Public model name (use the checkpoint ID for the default)",
+        profile.get("public-model-name") or model,
+    )
+    if public_name != model:
+        result["public-model-name"] = public_name
     return parse_profile(result, target)
 
 

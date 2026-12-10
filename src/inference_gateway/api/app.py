@@ -72,7 +72,7 @@ def create_app(
     app.add_middleware(Admission, keys=keys, limits=limits, timeouts=timeouts)
 
     # Starlette runs the last middleware added first, including on admission failures.
-    app.add_middleware(RequestIdMiddleware, target=engine.target, model=profile.model)
+    app.add_middleware(RequestIdMiddleware, target=engine.target, model=profile.served_model_name)
     app.exception_handler(RequestValidationError)(invalid)
     app.exception_handler(HTTPException)(routing_error)
 
