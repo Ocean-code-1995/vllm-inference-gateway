@@ -14,13 +14,17 @@ Give each function a docstring with a short behavioral summary, a Google-style `
 
 Read the skill that applies to the work. Maintain shared skills in `.agents/skills/`.
 
-- [Feature planning](.agents/skills/feature-planning/SKILL.md) for substantial changes and observable acceptance criteria.
+- [Feature planning](.agents/skills/feature-planning/SKILL.md) for substantial changes, verification, and plan closeout after acceptance.
 - [Repository architecture](.agents/skills/repo-architecture/SKILL.md) for ownership across the API, runtime, deployment, and benchmarks.
 - [Repository automation](.agents/skills/repository-automation/SKILL.md) for scripts, hooks, and developer commands.
 - [Documentation writing](.agents/skills/documentation-writing/SKILL.md) for explanations, configuration references, and operator guides.
 - [Excalidraw diagrams](.agents/skills/excalidraw-diagram/SKILL.md) for editable diagrams and rendered previews.
 - [Commit messages](.agents/skills/commit-messages/SKILL.md) for commit subjects and pull request titles.
 - [Branch governance](.agents/skills/branch-governance/SKILL.md) for working branches, pull requests, and CI policy.
+
+## Documentation
+
+Follow the [documentation lifecycle](docs/index.md). On acceptance of a reviewed plan, apply the feature-planning and documentation-writing skills to update the handbook and link the resulting section before archiving the plan. When paths change, run `make docs-structure` and include the updated [repository map](docs/handbook/development/repository-structure.md). Update its ownership notes when component responsibilities change.
 
 ## Validation
 
