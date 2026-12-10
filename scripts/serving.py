@@ -8,7 +8,8 @@ from pathlib import Path
 
 import yaml
 
-from inference_gateway.profiles import ModelServingProfile, save_yaml, write_atomic
+from inference_gateway.persistence import save_yaml, write_atomic
+from inference_gateway.profiles.models import ModelServingProfile
 from inference_gateway.runtime.contract import Runtime
 
 

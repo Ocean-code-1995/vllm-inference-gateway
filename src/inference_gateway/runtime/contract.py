@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypedDict
 
-from ..profiles import ModelServingProfile, save_yaml
+from ..persistence import save_yaml
+from ..profiles.models import ModelServingProfile
 
 ServiceStatus = Literal["starting", "running", "exited"]
 

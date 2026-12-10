@@ -6,7 +6,7 @@ An operator should be able to run the same startup command against an existing p
 
 ## Ownership and validation boundary
 
-Define the model beside the [current profile loader and validator](../../src/inference_gateway/profiles.py). File selection, YAML parsing, prompts and Hub revision lookups remain ordinary functions. The [launcher](../../scripts/start.py) should construct the model once a candidate is complete. Both interactive edits and unattended launches use the same validation path. Only successfully validated profiles reach cache preparation and runtime startup.
+Keep validators on the [profile models](../../src/inference_gateway/profiles/models.py) and file selection in the [profile loader](../../src/inference_gateway/profiles/loader.py). File selection, YAML parsing, prompts and Hub revision lookups remain ordinary functions. The [launcher](../../scripts/start.py) should construct the model once a candidate is complete. Both interactive edits and unattended launches use the same validation path. Only successfully validated profiles reach cache preparation and runtime startup.
 
 First use is a separate state. A missing implicit default or a bundled default with `model: null` should still offer configuration in a terminal and give actionable setup instructions in unattended mode. A missing explicitly named profile or malformed YAML should identify the file. Preserve the current precedence of explicit, local and default profiles, and the ability to cancel edits without writing.
 

@@ -10,7 +10,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..profiles import ModelServingProfile, write_atomic
+from ..persistence import write_atomic
+from ..profiles.models import ModelServingProfile
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 METAL_VERSION = "0.34.0"

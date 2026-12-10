@@ -5,7 +5,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..profiles import ModelServingProfile, NvidiaModelServingProfile
+from ..profiles.models import ModelServingProfile, NvidiaModelServingProfile
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
 

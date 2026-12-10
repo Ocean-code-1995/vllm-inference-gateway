@@ -10,44 +10,17 @@ from pathlib import Path
 
 import yaml
 from huggingface_hub import constants
+from profile_editor import choose
 from serving import deploy
 
-from inference_gateway.profiles import (
-    ModelServingProfile,
-    ProfileSettings,
-    cached_files,
-    check_vision,
-    edit,
-    preview,
-    read_profile,
-    save_yaml,
-    snapshot,
-    validate,
-    write_atomic,
-)
+from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
+from inference_gateway.persistence import save_yaml, write_atomic
+from inference_gateway.profiles.loader import read_profile
+from inference_gateway.profiles.models import ModelServingProfile, parse_profile
 from inference_gateway.runtime import select_runtime
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".gateway"
-
-
-def choose(profile: ProfileSettings, target: str) -> ModelServingProfile | None:
-    """Offer profile editing with a retry after validation or I/O errors.
-
-    Args:
-        profile: Settings used to seed the editor.
-        target: Selected local runtime, either apple or nvidia.
-
-    Returns:
-        Edited settings, or None when the operator cancels after an error.
-    """
-    while True:
-        try:
-            return edit(profile, target)
-        except (ValueError, OSError) as exc:
-            print(f"Profile error: {exc}")
-            if input("Edit again? [y/N] ").strip().lower() != "y":
-                return None
 
 
 def start(args: argparse.Namespace) -> None:
@@ -80,7 +53,7 @@ def start(args: argparse.Namespace) -> None:
     while True:
         try:
             if profile is None:
-                profile = validate(settings, target)
+                profile = parse_profile(settings, target)
             settings = profile.yaml_settings()
             check_vision(profile, cache, target)
             manifest = (
