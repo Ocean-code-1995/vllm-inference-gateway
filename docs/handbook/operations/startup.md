@@ -39,4 +39,4 @@ The last profile that passed readiness is stored in `.gateway/<target>/last-good
 
 To stop NVIDIA serving, run `docker stop` with the inference container ID printed by the launcher. On Apple, use `launchctl list` to find the running gateway label, then run `launchctl bootout "gui/$(id -u)/<label>"` with that label. Starting again uses the selected profile and cached weights.
 
-Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](model-startup-plan.md).
+Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](../../todos/model-startup-plan.md).

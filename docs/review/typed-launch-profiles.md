@@ -1,6 +1,6 @@
 # Plan for typed launch profiles
 
-Proposed branch — `refactor/typed-launch-profiles`, after the [runtime lifecycle refactor](runtime-lifecycle.md) and before the [authenticated gateway](authenticated-gateway.md).
+Proposed branch — `refactor/typed-launch-profiles`, after the [runtime lifecycle refactor](archive/runtime-lifecycle.md) and before the [authenticated gateway](../todos/authenticated-gateway.md).
 
 An operator should be able to run the same startup command against an existing profile and reuse the same healthy model process. The proposed change replaces the manually validated YAML dictionary with a Pydantic v2 `ModelServingProfile` inside Python. Existing profile files and cached checkpoints require no conversion.
 

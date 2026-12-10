@@ -8,7 +8,7 @@ The system is designed to run on NVIDIA DGX Spark as well as other CUDA-capable 
 
 ## Local startup
 
-Run `make start` for guided model selection on a supported host. See the [startup guide](docs/startup.md) for runtime prerequisites, unattended deployment, and recovery.
+Run `make start` for guided model selection on a supported host. See the [startup guide](docs/handbook/operations/startup.md) for runtime prerequisites, unattended deployment, and recovery.
 
 ## Goal
 
@@ -121,6 +121,8 @@ Support at least 12 concurrent requests
 No out-of-memory failures
 Minimal request preemption
 ```
+
+Browse the [documentation index](docs/index.md) and [current repository structure](docs/handbook/development/repository-structure.md) for the implemented layout.
 
 ## Planned Architecture
 

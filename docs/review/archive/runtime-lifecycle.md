@@ -4,7 +4,7 @@ Proposed branch — `refactor/runtime-lifecycle`. The operator keeps using `make
 
 ## Implementation
 
-1. Trace the existing [launcher](../../scripts/start.py), [serving implementation](../../scripts/serving.py), and [startup tests](../../tests/test_startup.py). Capture which operations occur before weight download, which require confirmation, and when the last-good profile is promoted.
+1. Trace the existing [launcher](../../../scripts/start.py), [serving implementation](../../../scripts/serving.py), and [startup tests](../../../tests/test_startup.py). Capture which operations occur before weight download, which require confirmation, and when the last-good profile is promoted.
 2. Introduce a small Python `Runtime` protocol in an importable runtime package. Let `preflight` verify target prerequisites, `ensure_started` start or reuse the selected deployment and return an owned service handle, and `status` report starting, running or exited. The handle should carry what the coordinator needs to probe readiness and point the operator to logs.
 3. Implement `AppleMetalRuntime` with the pinned interpreter and launchd job, and `NvidiaDockerRuntime` with the CUDA probe and Compose service. Select the implementation once in the launcher. Keep target-specific config translation with its runtime and keep profile selection, locking, cache preparation, readiness deadlines and recovery state shared.
 4. Preserve launchd label derivation, Compose project identity, cache paths, service binding and existing recovery files across the refactor. Newly moved modules must resolve the same repository root. A repeated start with unchanged configuration should reuse the healthy process. On failure, identify the owned service and preserve the last successful profile.
