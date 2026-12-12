@@ -95,9 +95,15 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         test-console.md
         typed-launch-profiles.md
     todos/
+      assets/
+        inference-access/
+          access.excalidraw
+          budget.excalidraw
       live-nvidia-console.md
       live-vision.md
+      model-management-console.md
       model-startup-plan.md
+      production-api-gaps.md
   profiles/
     apple/
       default.yaml
