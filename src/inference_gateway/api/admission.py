@@ -12,7 +12,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .auth import authenticate
 from .errors import failure
 from .request_diagnostics import RequestDiagnostics
-from .settings import AdmissionLimits, GatewayTimeouts
+from ..config.gateway import AdmissionLimits, GatewayTimeouts
 
 
 class Admission:

@@ -3,8 +3,7 @@
 import re
 from pathlib import Path
 
-import yaml
-
+from ..config.yaml_loader import read_mapping
 from .models import ProfileSettings
 
 
@@ -22,16 +21,15 @@ def read_profile(directory: Path, name: str | None) -> tuple[Path, ProfileSettin
         raise ValueError(
             "Profile names may contain letters, digits, hyphens and underscores."
         )
-    explicit = name is not None
-    if not name:
-        name = "local" if (directory / "local.yaml").exists() else "default"
-    path = directory / f"{name}.yaml"
-    if not explicit and name == "default" and not path.exists():
-        return path, {}
-    try:
-        data = yaml.safe_load(path.read_text())
-    except yaml.YAMLError as exc:
-        raise ValueError(f"{path}: invalid YAML ({exc.problem})") from exc
-    if not isinstance(data, dict):
-        raise ValueError(f"{path}: expected a YAML mapping")  # noqa: TRY004 - invalid file contents
-    return path, data
+    directories = [directory]
+    if directory.parent.name == "model-profiles":
+        # Git cannot move ignored local profiles when an existing checkout upgrades.
+        directories.append(directory.parent.parent / "profiles" / directory.name)
+    for candidate in [name] if name else ["local", "default"]:
+        for folder in directories:
+            path = folder / f"{candidate}.yaml"
+            if path.exists():
+                return path, read_mapping(path)
+    if name:
+        raise FileNotFoundError(directory / f"{name}.yaml")
+    return directory / "default.yaml", {}

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..persistence import write_atomic
 from ..profiles.models import ModelServingProfile
+from ..config.launcher import LauncherSettings
 from .gateway import gateway_config, guard_revision, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
@@ -29,6 +30,7 @@ def gateway_revision(package: Path, console_available: bool) -> str:
         Short digest used to identify the gateway launchd job configuration.
     """
     sources = sorted((package / "api").rglob("*.py"))
+    sources.extend(sorted((package / "config").rglob("*.py")))
     sources.extend(package / "observability" / name for name in ("__init__.py", "events.py"))
     revision = hashlib.sha256()
     for source in sources:
@@ -38,13 +40,14 @@ def gateway_revision(package: Path, console_available: bool) -> str:
     return revision.hexdigest()[:16]
 
 
-def metal_python() -> str:
+def metal_python(executable: str | None = None) -> str:
     """Locate an interpreter with the required vLLM Metal release.
 
+    Args:
+        executable: Configured interpreter or None for automatic discovery.
     Returns:
         The absolute path of the verified interpreter.
     """
-    executable = os.getenv("VLLM_METAL_PYTHON")
     if not executable:
         cli = shutil.which("vllm")
         if cli:
@@ -152,6 +155,7 @@ class AppleMetalRuntime:
 
     root: Path
     name = "apple"
+    settings: LauncherSettings
     executable: str | None = field(default=None, init=False)
 
     def preflight(self, cache: Path, timeout: int) -> None:
@@ -163,7 +167,7 @@ class AppleMetalRuntime:
         Returns:
             None when the required runtime is available.
         """
-        self.executable = metal_python()
+        self.executable = metal_python(self.settings.vllm_metal_python)
 
     def ensure_started(
         self, profile: ModelServingProfile, cache: Path, model_dir: Path
@@ -189,7 +193,8 @@ class AppleMetalRuntime:
         cfg["port"] = 8001
         secret = upstream_secret(self.root / ".gateway")
         directory = write_config(self.root / ".gateway/apple", cfg)
-        job = directory / f"private-engine-{guard_revision()}.plist"
+        interpreter = hashlib.sha256(os.fsencode(self.executable)).hexdigest()[:12]
+        job = directory / f"private-engine-{guard_revision()}-{interpreter}.plist"
         logfile = self.root / ".gateway/apple" / "serve.log"
         write_atomic(
             job,
@@ -224,6 +229,7 @@ class AppleMetalRuntime:
         api_log = logfile.with_name("api.log")
         return Service(
             identifier, f"tail {logfile} {api_log}",
+            base_url=self.settings.base_url,
             follow_logs=("tail", "-n", "10", "-F", str(logfile), str(api_log)),
             log_file_labels={str(logfile): "model", str(api_log): "gateway"},
         )
@@ -241,13 +247,14 @@ class AppleMetalRuntime:
             None once the gateway job is registered.
         """
         state = self.root / ".gateway"
-        config = gateway_config(state, self.name, profile)
+        config = gateway_config(state, self.name, profile, self.settings.policy)
         label = engine_label + ".api"
         # launchd keeps the old Python process when its plist identity is unchanged.
         revision = gateway_revision(
             Path(__file__).resolve().parents[1], (self.root / "ui/dist/index.html").is_file()
         )
-        job = config.parent / f"service-{revision}.plist"
+        port = self.settings.gateway_port
+        job = config.parent / f"service-{revision}-{port}.plist"
         logfile = state / "apple/api.log"
         write_atomic(
             job,
@@ -263,7 +270,7 @@ class AppleMetalRuntime:
                         "--host",
                         "127.0.0.1",
                         "--port",
-                        "8000",
+                        str(port),
                         "--no-access-log",
                     ],
                     "WorkingDirectory": str(self.root),
@@ -279,7 +286,7 @@ class AppleMetalRuntime:
                 }
             ),
         )
-        activate_job(f"{domain}/{label}", job, logfile, 8000)
+        activate_job(f"{domain}/{label}", job, logfile, port)
 
     def status(self, service: Service) -> ServiceStatus:
         """Determine whether the launchd service can serve or is still starting.

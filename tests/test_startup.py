@@ -1,6 +1,5 @@
 """Exercise profile selection, model cache reuse and runtime readiness."""
 
-import argparse
 import hashlib
 import contextlib
 import io
@@ -17,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import serving
 import start
 
+from inference_gateway.config.launcher import LauncherSettings
+from inference_gateway.config.gateway import LEGACY_POLICY
 from inference_gateway.api.auth import issue
 from inference_gateway import checkpoints
 from inference_gateway.persistence import save_yaml
@@ -40,7 +41,7 @@ class StartupTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.directory = self.root / "profiles/apple"
+        self.directory = self.root / "model-profiles/apple"
         self.directory.mkdir(parents=True)
         issue(self.root / ".gateway/keys")
         self.settings = {
@@ -50,8 +51,8 @@ class StartupTests(unittest.TestCase):
             "max-model-len": 256,
         }
         self.profile = parse_profile(self.settings, "apple")
-        self.args = argparse.Namespace(
-            target="apple", profile=None, non_interactive=False, timeout=2
+        self.args = LauncherSettings(
+            policy=LEGACY_POLICY, target="apple", profile=None, non_interactive=False, timeout=2
         )
         for obj, key, value in [
             (start, "ROOT", self.root),
@@ -90,7 +91,7 @@ class StartupTests(unittest.TestCase):
         with patch("builtins.input", return_value="n"):
             start.start(self.args)
         self.assertIn("No model is configured", self.output.getvalue())
-        self.args.non_interactive = True
+        self.args = self.args.model_copy(update={"non_interactive": True})
         with self.assertRaisesRegex(ValueError, "make start TARGET=apple"):
             start.start(self.args)
         self.assertFalse((self.directory / "local.yaml").exists())
@@ -102,10 +103,10 @@ class StartupTests(unittest.TestCase):
         Returns:
             None. Failed expectations raise an assertion error.
         """
-        self.args.profile = "typo"
+        self.args = self.args.model_copy(update={"profile": "typo"})
         with self.assertRaises(FileNotFoundError):
             start.start(self.args)
-        self.args.profile = "../unowned"
+        self.args = self.args.model_copy(update={"profile": "../unowned"})
         with self.assertRaises(ValueError):
             start.start(self.args)
         (self.directory / "local.yaml").write_text("[]")
@@ -134,7 +135,7 @@ class StartupTests(unittest.TestCase):
             start.start(self.args)
             download.assert_called_once()
         self.assertEqual(read_profile(self.directory, None)[1], self.settings)
-        self.args.non_interactive = True
+        self.args = self.args.model_copy(update={"non_interactive": True})
         with (
             patch.object(
                 checkpoints, "snapshot", return_value=str(checkpoint)
@@ -223,9 +224,9 @@ class StartupTests(unittest.TestCase):
             patch("platform.machine", return_value="arm64"),
             patch("platform.mac_ver", return_value=("15.0", (), "")),
         ):
-            self.assertEqual(select_runtime(None, self.root).name, "apple")
+            self.assertEqual(select_runtime(self.args.model_copy(update={"target": None}), self.root).name, "apple")
             with self.assertRaisesRegex(ValueError, "Linux"):
-                select_runtime("nvidia", self.root)
+                select_runtime(self.args.model_copy(update={"target": "nvidia"}), self.root)
 
     def test_exit_and_timeout_never_promote_failed_profile(self) -> None:
         """Verify failed and timed-out starts preserve recovery state.
@@ -340,7 +341,7 @@ class StartupTests(unittest.TestCase):
         Returns:
             None after checking the generated deployment on disk.
         """
-        runtime = apple.AppleMetalRuntime(self.root)
+        runtime = apple.AppleMetalRuntime(self.root, self.args)
         with patch.object(apple, "metal_python", return_value="/python"):
             runtime.preflight(self.root, 5)
         with (
@@ -377,7 +378,7 @@ class StartupTests(unittest.TestCase):
         Returns:
             None once the expected bootout and bootstrap sequence is verified.
         """
-        runtime = apple.AppleMetalRuntime(self.root)
+        runtime = apple.AppleMetalRuntime(self.root, self.args)
         runtime.executable = "/python"
         with (
             patch.object(
@@ -401,7 +402,7 @@ class StartupTests(unittest.TestCase):
         Returns:
             None after command and generated-config checks.
         """
-        runtime = nvidia.NvidiaDockerRuntime(self.root)
+        runtime = nvidia.NvidiaDockerRuntime(self.root, self.args)
         cache = self.root / "hub"
         prefix = ["docker", "compose", "--project-directory", str(self.root)]
         with patch.object(nvidia, "run"), patch("subprocess.run") as probe:
@@ -483,7 +484,7 @@ class StartupTests(unittest.TestCase):
                     json.dumps(settings, sort_keys=True),
                 )
                 if target == "apple":
-                    runtime = apple.AppleMetalRuntime(self.root)
+                    runtime = apple.AppleMetalRuntime(self.root, self.args)
                     runtime.executable = "/python"
                     with (
                         patch.object(apple, "apple_loaded", return_value=""),
@@ -496,7 +497,7 @@ class StartupTests(unittest.TestCase):
                 else:
                     with patch.object(nvidia, "run") as run:
                         run.return_value.stdout = "container-id"
-                        nvidia.NvidiaDockerRuntime(self.root).ensure_started(
+                        nvidia.NvidiaDockerRuntime(self.root, self.args).ensure_started(
                             profile, self.root, self.root / "snapshot"
                         )
                 expected = case["engine"]
@@ -515,7 +516,7 @@ class StartupTests(unittest.TestCase):
         Returns:
             None after checking source and field diagnostics for each failure.
         """
-        self.args.non_interactive = True
+        self.args = self.args.model_copy(update={"non_interactive": True})
         for target, key, value in [
             ("apple", "max-model-len", True),
             ("apple", "max-model-len", "256"),
@@ -532,7 +533,7 @@ class StartupTests(unittest.TestCase):
             ("nvidia", "gpu-memory-utilization", 1.01),
         ]:
             with self.subTest(target=target, key=key, value=value):
-                directory = self.root / "profiles" / target
+                directory = self.root / "model-profiles" / target
                 settings = {**self.settings, key: value}
                 if key == "images-per-request":
                     settings["inputs"] = "text-image"

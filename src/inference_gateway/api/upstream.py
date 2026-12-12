@@ -15,7 +15,7 @@ from ..profiles.models import ModelServingProfile, NvidiaModelServingProfile
 from ..observability.events import emit
 from .errors import upstream_reason
 from .stream_stats import StreamStats
-from .settings import GatewayTimeouts
+from ..config.gateway import GatewayTimeouts
 
 
 class UpstreamStream(StreamingResponse):

@@ -4,7 +4,6 @@ from contextlib import ExitStack
 import argparse
 import fcntl
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +14,8 @@ from profile_editor import choose
 from serving import deploy
 
 from inference_gateway.api.auth import require_keys
+from inference_gateway.config.launcher import LauncherSettings
+from inference_gateway.config.loader import load_settings
 from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
 from inference_gateway.persistence import save_yaml, write_atomic
 from inference_gateway.profiles.loader import read_profile
@@ -25,18 +26,18 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".gateway"
 
 
-def start(args: argparse.Namespace) -> None:
+def start(args: LauncherSettings) -> None:
     """Coordinate profile selection, model retrieval and service readiness.
 
     Args:
-        args: Parsed target, profile name, non-interactive flag and timeout in seconds.
+        args: Validated host configuration and gateway policy.
 
     Returns:
         None on a successful launch or interactive cancellation.
     """
-    runtime = select_runtime(args.target, ROOT)
+    runtime = select_runtime(args, ROOT)
     target = runtime.name
-    directory = ROOT / "profiles" / target
+    directory = ROOT / "model-profiles" / target
     profile: ModelServingProfile | None = None
     path, settings = read_profile(directory, args.profile)
     edited = False
@@ -51,7 +52,7 @@ def start(args: argparse.Namespace) -> None:
         if profile is None:
             return
         edited = True
-    cache = Path(constants.HF_HUB_CACHE).expanduser().resolve()
+    cache = (args.hf_hub_cache or Path(constants.HF_HUB_CACHE)).expanduser().resolve()
     while True:
         try:
             if profile is None:
@@ -148,24 +149,21 @@ def main() -> int:
         Zero on success, one on startup failure, or 130 on interruption.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--target", choices=["apple", "nvidia"], default=os.getenv("TARGET") or None
-    )
-    parser.add_argument("--profile", default=os.getenv("PROFILE") or None)
+    parser.add_argument("--target", choices=["apple", "nvidia"])
+    parser.add_argument("--profile")
     parser.add_argument(
         "--non-interactive",
         action="store_true",
-        default=os.getenv("NON_INTERACTIVE") == "1",
+        default=None,
     )
     parser.add_argument(
-        "--timeout", type=int, default=600, help="Serving readiness deadline in seconds"
+        "--timeout", type=int, help="Serving readiness deadline in seconds"
     )
-    args = parser.parse_args()
-    if args.timeout <= 0:
-        parser.error("--timeout must be positive")
-    if not args.non_interactive and not sys.stdin.isatty():
-        parser.error("Use --non-interactive when stdin is not a terminal.")
+    flags = parser.parse_args()
     try:
+        args = load_settings(ROOT, **vars(flags))
+        if not args.non_interactive and not sys.stdin.isatty():
+            parser.error("Use --non-interactive when stdin is not a terminal.")
         start(args)
     except (KeyboardInterrupt, EOFError):
         print("Startup interrupted.", file=sys.stderr)

@@ -37,7 +37,7 @@ services:
     restart: unless-stopped
     networks: [engine, default]
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
     environment:
       GATEWAY_UPSTREAM_URL: http://inference:8000
       GATEWAY_UPSTREAM_KEY_FILE: /run/gateway/upstream.key

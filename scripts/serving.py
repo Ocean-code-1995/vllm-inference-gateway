@@ -11,8 +11,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-import yaml
 
+from inference_gateway.config.yaml_loader import read_mapping
 from inference_gateway.observability.terminal import render
 from inference_gateway.persistence import save_yaml, write_atomic
 from inference_gateway.profiles.models import ModelServingProfile
@@ -117,7 +117,7 @@ def deploy(
             raise RuntimeError(f"Serving process is unavailable. Inspect logs: {logs}")
         if status == "running" and ready(profile.served_model_name, service.base_url):
             settings = profile.yaml_settings()
-            if previous.exists() and yaml.safe_load(previous.read_text()) != settings:
+            if previous.exists() and read_mapping(previous) != settings:
                 write_atomic(previous.with_name("previous.yaml"), previous.read_bytes())
             save_yaml(previous, settings)
             print(
