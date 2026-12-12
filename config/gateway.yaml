@@ -1,0 +1,15 @@
+# All timeouts and intervals are in seconds.
+timeouts:
+  connect: 3
+  pool: 3
+  write: 15
+  read: 90
+  receive_body: 30
+  discovery: 3
+  probe_interval: 5
+
+# Per-key quotas and maximum request size in bytes.
+admission:
+  requests_per_minute: 60
+  concurrent_chats: 2
+  body_bytes: 8388608

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..profiles.models import ModelServingProfile, NvidiaModelServingProfile
+from ..config.launcher import LauncherSettings
 from .gateway import gateway_config, guard_revision, upstream_secret
 from .contract import Service, ServiceStatus, engine_config, run, write_config
 
@@ -16,6 +17,7 @@ class NvidiaDockerRuntime:
 
     root: Path
     name = "nvidia"
+    settings: LauncherSettings
     build_timeout: int = 600
 
     @property
@@ -44,6 +46,8 @@ class NvidiaDockerRuntime:
         cache.mkdir(parents=True, exist_ok=True)
         env = dict(
             os.environ,
+            GATEWAY_PORT=str(self.settings.gateway_port),
+            COMPOSE_DISABLE_ENV_FILE="1",
             GATEWAY_DEPLOYMENT=str(self.root / ".gateway"),
             VLLM_API_KEY=upstream_secret(self.root / ".gateway").read_text().strip(),
             GATEWAY_SNAPSHOT_CACHE=str(cache),
@@ -86,13 +90,15 @@ class NvidiaDockerRuntime:
         directory = write_config(self.root / ".gateway/nvidia", cfg)
         env = dict(
             os.environ,
+            GATEWAY_PORT=str(self.settings.gateway_port),
+            COMPOSE_DISABLE_ENV_FILE="1",
             GATEWAY_DEPLOYMENT=str(directory),
             GATEWAY_GUARD_REVISION=guard_revision(),
             GATEWAY_SNAPSHOT_CACHE=str(cache),
             GATEWAY_STATE=str(self.root / ".gateway"),
         )
         env["GATEWAY_CONFIG"] = str(
-            gateway_config(self.root / ".gateway", self.name, profile)
+            gateway_config(self.root / ".gateway", self.name, profile, self.settings.policy)
         )
         env["VLLM_API_KEY"] = (
             upstream_secret(self.root / ".gateway").read_text().strip()
@@ -110,6 +116,7 @@ class NvidiaDockerRuntime:
             raise RuntimeError("Compose did not return an inference container ID.")
         return Service(
             service_id, f"docker logs {service_id}",
+            base_url=self.settings.base_url,
             follow_logs=(*self.compose, "logs", "--no-color", "--no-log-prefix", "--tail", "10", "--follow", "gateway", "inference"),
             follow_env=env,
         )

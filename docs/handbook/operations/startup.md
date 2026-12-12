@@ -19,13 +19,13 @@ Run `make start` to detect the local target. Use `make start TARGET=nvidia` or `
 
 On first use, the bundled profile has no model selected. Choose **Configure a model**, enter its Hugging Face ID and revision, and choose text or text-and-image inputs. A branch or tag is resolved to a commit before confirmation. The launcher supports flat safetensors repositories with standard tokenizer and processor assets. For gated checkpoints, authenticate with Hugging Face or supply `HF_TOKEN` to the launcher. Keep secrets out of YAML.
 
-Review the profile, context limit, image limit when applicable, and weight download estimate. **Save and start** persists your choices in `profiles/<target>/local.yaml` after runtime preflight. Cancel leaves the running deployment and saved profile alone. The hardware-specific context and memory values are starting points. Measure them on your hardware before adopting them for production.
+Review the profile, context limit, image limit when applicable, and weight download estimate. **Save and start** persists your choices in `model-profiles/<target>/local.yaml` after runtime preflight. Cancel leaves the running deployment and saved profile alone. The hardware-specific context and memory values are starting points. Measure them on your hardware before adopting them for production.
 
 The launcher fetches the selected snapshot into the Hugging Face Hub cache and starts inference from the local files. Configure `HF_HUB_CACHE` to choose another persistent cache location. Metadata lookup can contact the Hub before confirmation. Image profiles check model metadata and send a small inline image through the running endpoint before reporting ready. Video and audio inputs have a zero per-request limit.
 
 ## Serving profile settings
 
-The launcher reads `profiles/<target>/<name>.yaml` when you set `PROFILE=<name>`. With no name, it prefers `local.yaml` and falls back to `default.yaml`. The target comes from startup selection. Both the editor and unattended startup validate the same settings before preparing the checkpoint.
+The launcher reads `model-profiles/<target>/<name>.yaml` when you set `PROFILE=<name>`. With no name, it prefers `local.yaml` and falls back to `default.yaml`. When upgrading, move saved profiles from `profiles/<target>/` into `model-profiles/<target>/`. The launcher checks the old directory if the same filename is missing from the new one. An old local profile still takes precedence over a bundled default. New saves use the new directory. Both the editor and unattended startup reject duplicate YAML keys before preparing the checkpoint.
 
 | YAML key | Accepted value |
 | --- | --- |
@@ -43,7 +43,7 @@ To keep client requests the same across Apple and NVIDIA, set `public-model-name
 
 ## Unattended operation
 
-Copy a working local profile to `profiles/<target>/production.yaml` and review it before committing. Then run:
+Copy a working local profile to `model-profiles/<target>/production.yaml` and review it before committing. Then run:
 
 ```sh
 make start TARGET=nvidia PROFILE=production NON_INTERACTIVE=1
@@ -55,7 +55,7 @@ For a longer model-loading deadline, use the same launcher directly:
 uv run --locked python scripts/start.py --target nvidia --profile production --non-interactive --timeout 1200
 ```
 
-The service binds to loopback on port 8000. Send `Authorization: Bearer <key>` to `/v1/models` for the served name and to `/v1/chat/completions` for generation. Use `/gateway/v1/models/<full-model-id>/capabilities` to check image input support. Limit probe routes `/healthz` and `/readyz` to infrastructure. For remote clients, terminate TLS at a reverse proxy in front of the loopback listener and forward only the authenticated routes. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
+The service binds to loopback on port 8000 by default. Send `Authorization: Bearer <key>` to `/v1/models` for the served name and to `/v1/chat/completions` for generation. Use `/gateway/v1/models/<full-model-id>/capabilities` to check image input support. Limit probe routes `/healthz` and `/readyz` to infrastructure. For remote clients, terminate TLS at a reverse proxy in front of the loopback listener and forward only the authenticated routes. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
 
 Run `make smoke-stream` against the running server to discover its first advertised model and send a streamed chat request. The check prints the response and passes when it receives multiple content chunks and the final `[DONE]` event.
 
@@ -63,7 +63,7 @@ See the [gateway API reference](gateway-api.md#public-api-contract) for request 
 
 ## Recover or stop
 
-The last profile that passed readiness is stored in `.gateway/<target>/last-good.yaml`. After a failed rollout, copy that file to `profiles/<target>/recovery.yaml` and start with `PROFILE=recovery`. After a successful profile change, the prior successful profile is available in `previous.yaml` in the same state directory. Keep the model cache between runs.
+The last profile that passed readiness is stored in `.gateway/<target>/last-good.yaml`. After a failed rollout, copy that file to `model-profiles/<target>/recovery.yaml` and start with `PROFILE=recovery`. After a successful profile change, the prior successful profile is available in `previous.yaml` in the same state directory. Keep the model cache between runs.
 
 To stop NVIDIA serving, identify this project’s gateway and inference containers with `docker ps` and stop both with `docker stop`. On Apple, use `launchctl list` to find the repository’s two labels. Run `launchctl bootout "gui/$(id -u)/<label>"` first for the label ending in `.api`, then for its matching engine label. Starting again uses the selected profile and cached weights.
 
@@ -74,3 +74,10 @@ Run `make test` for launcher and repository tests. Hardware acceptance still req
 Interactive `make start` follows the last ten log lines and new output as the service becomes ready and while you use the console. On Apple, `[model]` marks native Metal output and `[gateway]` marks gateway output. On NVIDIA it follows the gateway and inference containers’ Docker logs. After readiness, press Ctrl-C to leave the log view and keep serving. Use `NON_INTERACTIVE=1` for a start that returns at readiness.
 
 Match `chat_started` and `chat_finished` by request ID. The final outcome distinguishes a completed stream, a client disconnect and an upstream interruption even after HTTP 200. When available, the final record includes gateway time to first text and the engine’s output token count. Run `NO_COLOR=1 make start` for plain terminal output. Gateway events are stored as JSON without color codes.
+
+
+## Configure the gateway
+
+Keep the complete timeout and admission policy in [gateway.yaml](../../../config/gateway.yaml). For machine-specific settings, copy [.env.example](../../../.env.example) to the repository root as `.env` and uncomment the desired fields. Explicit launcher flags take precedence over process variables, then local `.env` values and shared YAML. The launcher rejects duplicate YAML keys before deployment.
+
+For example, set `GATEWAY_TIMEOUTS__READ=120` for a 120-second upstream read timeout or `GATEWAY_PORT=8111` for a different loopback port. Apple reserves 8001 for its engine. Run `make start` again to apply changes. Use the same port for `make smoke-stream` and `make console-dev`. To recover, restore the previous policy and overrides and repeat startup.

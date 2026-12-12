@@ -18,7 +18,9 @@ from .auth import require_keys
 from ..observability.events import configure_events
 from .errors import RequestIdMiddleware, invalid, routing_error
 from .routes import chat, health, models
-from .settings import AdmissionLimits, GatewaySettings, GatewayTimeouts
+from ..config.gateway import (
+    LEGACY_POLICY, AdmissionLimits, GatewayPolicy, GatewaySettings, GatewayTimeouts,
+)
 from .upstream import Engine
 
 
@@ -27,8 +29,8 @@ def create_app(
     keys: Path,
     client: httpx.AsyncClient,
     *,
-    limits: AdmissionLimits = AdmissionLimits(),
-    timeouts: GatewayTimeouts = GatewayTimeouts(),
+    limits: AdmissionLimits,
+    timeouts: GatewayTimeouts,
 ) -> FastAPI:
     """Construct the API around an owned upstream client.
 
@@ -92,8 +94,13 @@ def from_environment() -> FastAPI:
     Returns:
         Gateway with a credentialed, timeout-bounded private HTTP client.
     """
-    settings = GatewaySettings.from_environment()
+    settings = GatewaySettings()
     deployment = json.loads(settings.deployment_config.read_text())
+    policy = (
+        GatewayPolicy.model_validate(deployment["policy"])
+        if "policy" in deployment
+        else LEGACY_POLICY
+    )
     profile = parse_profile(deployment["profile"], deployment["target"])
     secret = settings.upstream_key_file.read_text().strip()
     if not secret:
@@ -102,12 +109,12 @@ def from_environment() -> FastAPI:
         base_url=str(settings.upstream_url),
         trust_env=False,
         headers={"Authorization": f"Bearer {secret}"},
-        timeout=settings.timeouts.upstream_timeout(),
+        timeout=policy.timeouts.upstream_timeout(),
     )
     return create_app(
         profile,
         settings.keys,
         client,
-        limits=settings.admission,
-        timeouts=settings.timeouts,
+        limits=policy.admission,
+        timeouts=policy.timeouts,
     )

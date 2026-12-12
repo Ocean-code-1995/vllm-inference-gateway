@@ -1,10 +1,12 @@
 .venv/
 .gateway/
 __pycache__/
-profiles/*/local.yaml
+/profiles/*/local.yaml
+/model-profiles/*/local.yaml
 ui/node_modules/
 ui/dist/
 ui/test-results/
 ui/playwright-report/
 
 docs/inspiration/
+.env

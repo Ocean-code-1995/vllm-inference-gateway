@@ -5,6 +5,7 @@ import json
 import secrets
 from pathlib import Path
 
+from ..config.gateway import GatewayPolicy
 from ..persistence import write_atomic
 from ..profiles.models import ModelServingProfile
 
@@ -25,18 +26,26 @@ def upstream_secret(state: Path) -> Path:
     return path
 
 
-def gateway_config(state: Path, target: str, profile: ModelServingProfile) -> Path:
+def gateway_config(
+    state: Path, target: str, profile: ModelServingProfile, policy: GatewayPolicy
+) -> Path:
     """Write configuration under its stable content digest.
 
     Args:
         state: Repository state directory.
         target: Active serving runtime.
         profile: Validated model settings.
+        policy: Effective timeout and admission policy.
     Returns:
         Immutable settings file for the gateway process.
     """
     data = json.dumps(
-        {"target": target, "profile": profile.yaml_settings()}, sort_keys=True
+        {
+            "target": target,
+            "profile": profile.yaml_settings(),
+            "policy": policy.model_dump(),
+        },
+        sort_keys=True,
     ).encode()
     path = state / "api" / hashlib.sha256(data).hexdigest() / "gateway.json"
     write_atomic(path, data)

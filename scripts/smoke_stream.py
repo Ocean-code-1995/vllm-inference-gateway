@@ -4,10 +4,11 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-API = "http://127.0.0.1:8000/v1"
+from inference_gateway.config.loader import load_connection
 
 
 def smoke_stream() -> None:
@@ -16,11 +17,13 @@ def smoke_stream() -> None:
     Returns:
         None after multiple content chunks and the terminal event are received.
     """
+    settings = load_connection(Path(__file__).resolve().parents[1])
+    api = f"{settings.base_url}/v1"
     token = os.environ.get("GATEWAY_API_KEY")
     if not token:
         raise ValueError("Set GATEWAY_API_KEY to an issued client credential.")
     headers = {"Authorization": f"Bearer {token}"}
-    with urlopen(Request(f"{API}/models", headers=headers), timeout=5) as response:
+    with urlopen(Request(f"{api}/models", headers=headers), timeout=5) as response:
         models = json.load(response)["data"]
     if not models:
         raise ValueError("The gateway has no loaded model.")
@@ -38,7 +41,7 @@ def smoke_stream() -> None:
         "chat_template_kwargs": {"enable_thinking": False},
     }
     request = Request(
-        f"{API}/chat/completions",
+        f"{api}/chat/completions",
         json.dumps(payload).encode(),
         {**headers, "Content-Type": "application/json", "Accept": "text/event-stream"},
     )
@@ -83,4 +86,4 @@ if __name__ == "__main__":
     except HTTPError as exc:
         sys.exit(f"Streaming check failed: HTTP {exc.code} from {exc.url}")
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        sys.exit(f"Streaming check failed at {API}: {exc}")
+        sys.exit(f"Streaming check failed: {exc}")

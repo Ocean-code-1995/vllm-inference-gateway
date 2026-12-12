@@ -16,7 +16,7 @@ from inference_gateway.api.request_diagnostics import RequestDiagnostics
 from inference_gateway.api.stream_stats import StreamStats
 from inference_gateway.api.app import create_app
 from inference_gateway.api.auth import issue, require_keys, revoke
-from inference_gateway.api.settings import AdmissionLimits, GatewayTimeouts
+from inference_gateway.config.gateway import LEGACY_POLICY, AdmissionLimits, GatewayTimeouts
 from inference_gateway.api.upstream import vision_probe
 from inference_gateway.profiles.models import parse_profile
 
@@ -87,8 +87,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self,
         inputs: str,
         *,
-        limits: AdmissionLimits = AdmissionLimits(),
-        timeouts: GatewayTimeouts = GatewayTimeouts(),
+        limits: AdmissionLimits = LEGACY_POLICY.admission,
+        timeouts: GatewayTimeouts = LEGACY_POLICY.timeouts,
     ) -> None:
         """Set up a profile with a given input mode.
 
@@ -168,7 +168,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
                 await self.client.post(
                     route,
                     headers=self.headers,
-                    content=b"x" * (AdmissionLimits().body_bytes + 1),
+                    content=b"x" * (LEGACY_POLICY.admission.body_bytes + 1),
                 )
             ).status_code,
             413,
@@ -454,7 +454,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         Returns:
             None once the same request succeeds after the advertised delay.
         """
-        await self.configure("text", limits=AdmissionLimits(requests_per_minute=1))
+        await self.configure("text", limits=LEGACY_POLICY.admission.model_copy(update={"requests_per_minute": 1}))
         with patch("inference_gateway.api.admission.time") as clock:
             clock.monotonic.return_value = 100
             await self.client.get("/v1/models", headers=self.headers)
@@ -652,8 +652,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         """
         await self.configure(
             "text",
-            limits=AdmissionLimits(body_bytes=64, requests_per_minute=2),
-            timeouts=GatewayTimeouts(discovery=1.5),
+            limits=LEGACY_POLICY.admission.model_copy(update={"body_bytes": 64, "requests_per_minute": 2}),
+            timeouts=LEGACY_POLICY.timeouts.model_copy(update={"discovery": 1.5}),
         )
         response = await self.client.get("/v1/models", headers=self.headers)
         self.assertEqual(response.status_code, 200)
