@@ -2,10 +2,12 @@
 
 | Location | Why it lives here |
 | --- | --- |
-| `src/inference_gateway/api/` | The HTTP boundary owns authentication, discovery and streaming. `settings.py` defines operational limits and connection settings, `errors.py` owns error responses and request IDs, `schemas/chat.py` validates messages, and `stream_stats.py` observes SSE outcomes and usage. Middleware and routes share one typed `RequestDiagnostics` per request. |
+| `src/inference_gateway/api/` | The HTTP boundary owns authentication, discovery and streaming. `errors.py` owns error responses and request IDs, `schemas/chat.py` validates messages, and `stream_stats.py` observes SSE outcomes and usage. Middleware and routes share one typed `RequestDiagnostics` per request. |
+| `config/gateway.yaml` and `.env.example` | Shared gateway policy and optional machine-specific overrides. |
+| `src/inference_gateway/config/` | The launcher resolves flags, environment, local files and YAML before model lookup. Both runtimes publish the validated policy in the gateway snapshot. |
 | `src/inference_gateway/observability/` | The gateway writes structured records through `events.py`. The launcher uses `terminal.py` to display those records with optional color. |
 | `src/inference_gateway/profiles/` | Models own validation. The loader selects operator YAML so an unconfigured profile can still enter first-use setup. |
-| `profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
+| `model-profiles/{apple,nvidia}/` | Operator-editable defaults belong outside the installed Python package. |
 | `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
 | `src/inference_gateway/checkpoints.py` and `persistence.py` | Both runtimes share checkpoint preparation and atomic file writes. |
 | `ui/` | The React test console owns the transcript, Markdown rendering and browser tests. Its TypeScript client calls the public gateway over HTTP. |
@@ -63,6 +65,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       repository-automation
       typescript
   .dockerignore
+  .env.example
   .github/
     workflows/
       console-tests.yml
@@ -75,6 +78,8 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
   Makefile
   README.md
   compose.yaml
+  config/
+    gateway.yaml
   docs/
     handbook/
       development/
@@ -104,7 +109,8 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       model-management-console.md
       model-startup-plan.md
       production-api-gaps.md
-  profiles/
+      typed-configuration.md
+  model-profiles/
     apple/
       default.yaml
     nvidia/
@@ -135,10 +141,15 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         schemas/
           __init__.py
           chat.py
-        settings.py
         stream_stats.py
         upstream.py
       checkpoints.py
+      config/
+        __init__.py
+        gateway.py
+        launcher.py
+        loader.py
+        yaml_loader.py
       observability/
         __init__.py
         events.py
@@ -158,6 +169,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
   tests/
     fixtures/
       profile-compatibility.json
+    test_configuration.py
     test_gateway.py
     test_skill_alignment.py
     test_startup.py
