@@ -1,5 +1,6 @@
 """Authenticate and bound requests before FastAPI reads or parses their bodies."""
 
+import math
 import time
 from collections import deque
 from pathlib import Path
@@ -12,8 +13,6 @@ from .auth import authenticate
 from .errors import failure
 from .request_diagnostics import RequestDiagnostics
 from .settings import AdmissionLimits, GatewayTimeouts
-
-
 
 
 class Admission:
@@ -60,14 +59,19 @@ class Admission:
         diagnostics: RequestDiagnostics = scope["state"]["diagnostics"]
         rid = diagnostics.request_id
         if scope["path"] in {"/healthz", "/readyz"} or (
-            scope["method"] in {"GET", "HEAD"} and (scope["path"] == "/console" or scope["path"].startswith("/console/"))
+            scope["method"] in {"GET", "HEAD"}
+            and (scope["path"] == "/console" or scope["path"].startswith("/console/"))
         ):
             await self.app(scope, receive, send)
             return
         credentials = Headers(scope=scope).getlist("authorization")
         key = authenticate(self.keys, credentials[0]) if len(credentials) == 1 else None
         if key is None:
-            await failure(401, "Invalid bearer key.", rid)(scope, receive, send)
+            await failure(
+                401,
+                "Supply a valid gateway bearer key in the Authorization header.",
+                rid,
+            )(scope, receive, send)
             return
         now = time.monotonic()
         if now >= self.sweep:
@@ -78,16 +82,29 @@ class Admission:
         starts = self.starts.setdefault(key, deque())
         while starts and starts[0] <= now - 60:
             starts.popleft()
-        chat = scope["path"] in {"/v1/chat/completions", "/gateway/v1/token-count"} and scope["method"] == "POST"
-        if len(starts) >= self.limits.requests_per_minute or (
-            chat and self.active.get(key, 0) >= self.limits.concurrent_chats
-        ):
-            diagnostics.reason = (
-                "rate_limit" if len(starts) >= self.limits.requests_per_minute else "concurrency_limit"
-            )
-            await failure(429, "Client admission limit reached.", rid)(
-                scope, receive, send
-            )
+        chat = (
+            scope["path"] in {"/v1/chat/completions", "/gateway/v1/token-count"}
+            and scope["method"] == "POST"
+        )
+        if len(starts) >= self.limits.requests_per_minute:
+            diagnostics.reason = "rate_limit"
+            delay = max(1, math.ceil(60 - (now - starts[0])))
+            await failure(
+                429,
+                f"Request limit reached for this key. Retry in {delay} seconds.",
+                rid,
+                reason=diagnostics.reason,
+                retry_after=delay,
+            )(scope, receive, send)
+            return
+        if chat and self.active.get(key, 0) >= self.limits.concurrent_chats:
+            diagnostics.reason = "concurrency_limit"
+            await failure(
+                429,
+                "Too many active requests for this key. Wait for one to finish or cancel it.",
+                rid,
+                reason=diagnostics.reason,
+            )(scope, receive, send)
             return
         starts.append(now)
         if not chat:

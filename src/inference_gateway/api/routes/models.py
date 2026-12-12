@@ -21,14 +21,19 @@ async def models(request: Request) -> Response:
         OpenAI discovery envelope or an availability error.
     """
     engine: Engine = request.app.state.engine
+    diagnostics: RequestDiagnostics = request.state.diagnostics
     try:
         cards = await engine.models()
         if cards:
             return JSONResponse({"object": "list", "data": cards})
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        diagnostics: RequestDiagnostics = request.state.diagnostics
         diagnostics.reason = upstream_reason(exc)
-    return failure(503, "Model unavailable.", request.state.request_id)
+    return failure(
+        503,
+        "Model unavailable. Check /readyz before retrying.",
+        request.state.request_id,
+        reason=diagnostics.reason,
+    )
 
 
 @router.get("/gateway/v1/models/{alias:path}/capabilities")
@@ -44,7 +49,13 @@ async def capabilities(alias: str, request: Request) -> Response:
     engine: Engine = request.app.state.engine
     profile = engine.profile
     if alias != profile.served_model_name:
-        return failure(404, "Unknown model.", request.state.request_id)
+        request.state.diagnostics.reason = "unknown_model"
+        return failure(
+            404,
+            "Unknown model. Use an ID returned by GET /v1/models.",
+            request.state.request_id,
+            reason="unknown_model",
+        )
     return JSONResponse(
         {
             "model": alias,

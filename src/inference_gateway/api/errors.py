@@ -17,6 +17,18 @@ from ..observability.events import emit
 from .request_diagnostics import RequestDiagnostics
 
 
+STATUS_REASONS = {
+    400: "invalid_request",
+    401: "invalid_key",
+    404: "not_found",
+    405: "method_not_allowed",
+    408: "body_timeout",
+    413: "body_too_large",
+    500: "internal_error",
+    503: "model_unavailable",
+}
+
+
 def upstream_reason(exc: Exception) -> str:
     """Classify an upstream failure without including response content.
 
@@ -36,24 +48,38 @@ def upstream_reason(exc: Exception) -> str:
     return "invalid_upstream_response"
 
 
-def failure(status: int, message: str, request_id: str) -> JSONResponse:
+def failure(
+    status: int,
+    message: str,
+    request_id: str,
+    *,
+    reason: str | None = None,
+    retry_after: int | None = None,
+) -> JSONResponse:
     """Create a safe client error envelope.
 
     Args:
         status: HTTP status.
         message: Public diagnostic.
         request_id: Correlation ID.
+        reason: Public machine-readable category overriding the status default.
+        retry_after: Known retry delay in whole seconds, when available.
     Returns:
         OpenAI-style JSON response.
     """
     headers = {"x-request-id": request_id}
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
-    if status == 429:
-        headers["Retry-After"] = "60"
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
     return JSONResponse(
         {
-            "error": {"message": message, "type": "gateway_error", "code": status},
+            "error": {
+                "message": message,
+                "type": "gateway_error",
+                "code": status,
+                "reason": reason or STATUS_REASONS.get(status, "request_failed"),
+            },
             "request_id": request_id,
         },
         status_code=status,
@@ -70,7 +96,25 @@ async def invalid(request: Request, exc: RequestValidationError) -> Response:
     Returns:
         Safe validation response.
     """
-    return failure(400, "Invalid chat request.", request.state.request_id)
+    message = "Check the chat request fields and types."
+    for error in exc.errors():
+        location = error.get("loc", ())
+        if len(location) < 2 or location[0] != "body":
+            continue
+        field = location[1]
+        if field in {
+            "model",
+            "messages",
+            "stream",
+            "stream_options",
+            "max_tokens",
+            "temperature",
+            "top_p",
+            "chat_template_kwargs",
+        }:
+            message = f"Check the '{field}' field in the chat request."
+            break
+    return failure(400, message, request.state.request_id)
 
 
 async def routing_error(request: Request, exc: HTTPException) -> Response:
@@ -193,16 +237,8 @@ class RequestIdMiddleware:
                 severity = logging.WARNING
             if path in {"/healthz", "/readyz"} and outcome != "internal_error":
                 severity = logging.DEBUG
-            reasons = {
-                400: "invalid_request",
-                401: "invalid_key",
-                404: "not_found",
-                408: "body_timeout",
-                413: "body_too_large",
-                503: "model_unavailable",
-            }
             if diagnostics.reason is None:
-                diagnostics.reason = reasons.get(code)
+                diagnostics.reason = STATUS_REASONS.get(code)
             emit(
                 "chat_finished" if chat else "request_finished",
                 severity,

@@ -33,7 +33,15 @@ Read streamed events until `data: [DONE]`. An earlier end of stream means the re
 
 A single gateway worker admits 60 authenticated requests per key per rolling minute and two concurrent chats per key. A chat body can be up to 8 MiB and has 30 seconds to arrive. The gateway allows three seconds to connect to the engine or acquire a connection, 15 seconds to write, and 90 seconds of read inactivity.
 
-Each response carries `X-Request-ID`. Before streaming begins, gateway errors include `error.message` and `request_id`. Check the bearer key for 401, the model and message content for 400, the body size for 413, and per-key quotas for 429. For 503, check readiness and the deployment logs.
+Gateway errors before streaming carry `X-Request-ID` and the matching `request_id` in the body. Read `error.message` for guidance, `error.code` for the numeric HTTP status and `error.reason` for a stable category. For example, a 429 can have any of these reasons:
+
+| Reason | Client action |
+| --- | --- |
+| `rate_limit` | Wait the number of seconds in `Retry-After`. The gateway rounds up the remaining time until the oldest request leaves this key’s rolling window. |
+| `concurrency_limit` | Wait for an active request on the key to finish or cancel one before retrying. |
+| `upstream_busy` | The model server rejected the request with 429. Back off before retrying. |
+
+Only the local rolling-window limit supplies a retry delay. For `invalid_key` (401), supply a valid bearer key. For `invalid_request`, `unknown_model` or `deployment_validation_failed` (400), correct the request. Use `GET /v1/models` to discover valid model IDs. For `body_too_large` (413), shrink the request. For a 503 such as `model_unavailable`, `vision_not_ready` or `upstream_timeout`, check readiness and use the request ID to inspect gateway logs. Health probes continue to use their dedicated response shapes. Once streaming starts, a missing `[DONE]` marks an incomplete reply.
 
 ## Test a model in the browser
 
