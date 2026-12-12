@@ -1,6 +1,6 @@
 # Call the authenticated gateway
 
-The gateway listens at `http://127.0.0.1:8000`. Use the [startup guide](startup.md) to issue a client key, export `GATEWAY_API_KEY`, and start the model. For remote clients, terminate TLS at a reverse proxy and keep infrastructure probes private.
+By default, the gateway listens at `http://127.0.0.1:8000`. Use the [startup guide](startup.md) to issue a client key, export `GATEWAY_API_KEY`, and start the model. If you changed `GATEWAY_PORT`, use the address printed at startup throughout these examples. For remote clients, terminate TLS at a reverse proxy and keep infrastructure probes private.
 
 ## Public API contract
 
@@ -29,9 +29,26 @@ A message can contain a text string or an ordered list of content items. For a q
 
 Read streamed events until `data: [DONE]`. An earlier end of stream means the response is incomplete. Closing the HTTP request cancels upstream work and releases the client’s chat slot.
 
-## Limits and errors
+## Gateway policy
 
-A single gateway worker admits 60 authenticated requests per key per rolling minute and two concurrent chats per key. A chat body can be up to 8 MiB and has 30 seconds to arrive. The gateway allows three seconds to connect to the engine or acquire a connection, 15 seconds to write, and 90 seconds of read inactivity.
+The shipped [gateway.yaml](../../../config/gateway.yaml) sets the defaults below. Override individual fields using the uppercase section and field joined by `__` after `GATEWAY_`. For example, `GATEWAY_TIMEOUTS__READ=120` changes the upstream read inactivity limit to 120 seconds. See [configuration and restart instructions](startup.md#configure-the-gateway).
+
+| YAML field | Default | What it controls |
+| --- | ---: | --- |
+| `timeouts.connect` | 3 s | Establishing a connection to the engine |
+| `timeouts.pool` | 3 s | Waiting for an available connection |
+| `timeouts.write` | 15 s | Waiting to send a request chunk upstream |
+| `timeouts.read` | 90 s | Waiting for the next upstream data chunk |
+| `timeouts.receive_body` | 30 s | Receiving the full client request body |
+| `timeouts.discovery` | 3 s | HTTP timeout used for engine model discovery |
+| `timeouts.probe_interval` | 5 s | Pause between readiness probes |
+| `admission.requests_per_minute` | 60 | Authenticated requests per key per rolling minute |
+| `admission.concurrent_chats` | 2 | Shared active chat and token-count requests per key |
+| `admission.body_bytes` | 8388608 | Maximum request body in bytes (8 MiB) |
+
+Timeouts accept positive finite seconds. Admission fields require positive integers. New deployments require the YAML file and a complete effective policy. Duplicate YAML keys, unknown policy fields and invalid limits stop startup. Older deployment snapshots without a policy use the original fixed limits.
+
+## Limits and errors
 
 Gateway errors before streaming carry `X-Request-ID` and the matching `request_id` in the body. Read `error.message` for guidance, `error.code` for the numeric HTTP status and `error.reason` for a stable category. For example, a 429 can have any of these reasons:
 

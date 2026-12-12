@@ -98,6 +98,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         runtime-lifecycle.md
         structured-logging.md
         test-console.md
+        typed-configuration.md
         typed-launch-profiles.md
     todos/
       assets/

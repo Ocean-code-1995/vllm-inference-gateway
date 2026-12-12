@@ -75,9 +75,30 @@ Interactive `make start` follows the last ten log lines and new output as the se
 
 Match `chat_started` and `chat_finished` by request ID. The final outcome distinguishes a completed stream, a client disconnect and an upstream interruption even after HTTP 200. When available, the final record includes gateway time to first text and the engine’s output token count. Run `NO_COLOR=1 make start` for plain terminal output. Gateway events are stored as JSON without color codes.
 
-
 ## Configure the gateway
 
-Keep the complete timeout and admission policy in [gateway.yaml](../../../config/gateway.yaml). For machine-specific settings, copy [.env.example](../../../.env.example) to the repository root as `.env` and uncomment the desired fields. Explicit launcher flags take precedence over process variables, then local `.env` values and shared YAML. The launcher rejects duplicate YAML keys before deployment.
+Use [gateway.yaml](../../../config/gateway.yaml) for shared [timeouts and admission limits](gateway-api.md#gateway-policy). Keep model IDs, revisions and context windows in [serving profiles](#serving-profile-settings). For machine-specific settings, copy [.env.example](../../../.env.example) to `.env` in the repository root and uncomment the fields you need. The file is optional and ignored by Git.
 
-For example, set `GATEWAY_TIMEOUTS__READ=120` for a 120-second upstream read timeout or `GATEWAY_PORT=8111` for a different loopback port. Apple reserves 8001 for its engine. Run `make start` again to apply changes. Use the same port for `make smoke-stream` and `make console-dev`. To recover, restore the previous policy and overrides and repeat startup.
+For each setting, an explicit launcher flag takes priority over an exported variable, followed by the local `.env` value and then the shared YAML or launcher default. Relative paths in `.env` start at the repository root. Supply `HF_TOKEN` and `GATEWAY_API_KEY` through the process environment or their respective credential tools. The launcher reads only supported settings from `.env`.
+
+| Variable | Accepted values and default |
+| --- | --- |
+| `TARGET` | `apple` or `nvidia`. Omit to detect the host. |
+| `PROFILE` | Profile filename without `.yaml`. Omit to prefer local over default. |
+| `NON_INTERACTIVE` | `true` or `1` skips prompts. Defaults to `false`. |
+| `STARTUP_TIMEOUT` | Positive integer seconds for readiness, default 600. Override with `--timeout`. |
+| `VLLM_METAL_PYTHON` | Apple interpreter path. Omit for automatic discovery. |
+| `HF_HUB_CACHE` | Model cache directory. Omit for the Hugging Face Hub default. |
+| `GATEWAY_PORT` | Loopback port from 1 to 65535, default 8000. Apple reserves 8001 for its engine. |
+
+For example, put these lines in `.env` to change the listener and two policy fields on this host.
+
+```dotenv
+GATEWAY_PORT=8111
+GATEWAY_TIMEOUTS__READ=120
+GATEWAY_ADMISSION__CONCURRENT_CHATS=4
+```
+
+Run `make start` again to apply changes. The launcher validates configuration before model lookup. Both runtimes receive an immutable snapshot of the effective policy. Editing files leaves the running gateway on its previous settings until relaunch. To recover, restore the previous policy and overrides and repeat startup.
+
+Use the same port for `make smoke-stream` and `make console-dev`. The smoke client reads the port independently, so it can still test the running service while you correct a deployment draft. If the draft changes the port, specify the active one explicitly with `make smoke-stream GATEWAY_PORT=8000`.
