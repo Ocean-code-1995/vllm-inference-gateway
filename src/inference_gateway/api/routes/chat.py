@@ -20,23 +20,39 @@ router = APIRouter()
 
 
 async def validate_input(
-    payload: ChatCompletionRequest, engine: Engine, rid: str
+    payload: ChatCompletionRequest, engine: Engine, details: RequestDiagnostics
 ) -> Response | None:
     """Apply deployment limits before generation or tokenization.
 
     Args:
         payload: Candidate chat input.
         engine: Active deployment.
-        rid: Gateway request ID.
+        details: Request diagnostics shared with the public error response.
     Returns:
         An error response for unsupported input, otherwise None.
     """
     try:
         await run_in_threadpool(payload.validate_deployment, engine.profile)
     except ValueError as exc:
-        return failure(400, str(exc), rid)
+        details.reason = (
+            "unknown_model"
+            if payload.model != engine.profile.served_model_name
+            else "deployment_validation_failed"
+        )
+        message = (
+            "Unknown model. Use an ID returned by GET /v1/models."
+            if details.reason == "unknown_model"
+            else str(exc)
+        )
+        return failure(400, message, details.request_id, reason=details.reason)
     if engine.profile.inputs == "text-image" and not engine.vision_verified:
-        return failure(503, "Vision deployment is awaiting readiness.", rid)
+        details.reason = "vision_not_ready"
+        return failure(
+            503,
+            "Vision deployment is awaiting readiness. Check /readyz before retrying.",
+            details.request_id,
+            reason=details.reason,
+        )
     return None
 
 
@@ -53,13 +69,8 @@ async def token_count(payload: ChatCompletionRequest, request: Request) -> Respo
     engine: Engine = request.app.state.engine
     details: RequestDiagnostics = request.state.diagnostics
     rid = details.request_id
-    error = await validate_input(payload, engine, rid)
+    error = await validate_input(payload, engine, details)
     if error is not None:
-        details.reason = (
-            "deployment_validation_failed"
-            if error.status_code == 400
-            else "vision_not_ready"
-        )
         return error
     body = payload.model_dump(
         include={"model", "messages", "chat_template_kwargs"}, exclude_none=True
@@ -76,7 +87,12 @@ async def token_count(payload: ChatCompletionRequest, request: Request) -> Respo
         details.reason = upstream_reason(exc)
     if details.reason is None:
         details.reason = "invalid_upstream_response"
-    return failure(503, "Token count unavailable.", rid)
+    return failure(
+        503,
+        "Token count unavailable. Check /readyz before retrying.",
+        rid,
+        reason=details.reason,
+    )
 
 
 @router.post("/v1/chat/completions")
@@ -93,13 +109,8 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
     client = engine.client
     details: RequestDiagnostics = request.state.diagnostics
     rid = details.request_id
-    error = await validate_input(payload, engine, rid)
+    error = await validate_input(payload, engine, details)
     if error is not None:
-        details.reason = (
-            "deployment_validation_failed"
-            if error.status_code == 400
-            else "vision_not_ready"
-        )
         return error
     details.stream = payload.stream
     emit(
@@ -120,7 +131,12 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
         response = await client.send(outgoing, stream=True)
     except httpx.HTTPError as exc:
         details.reason = upstream_reason(exc)
-        return failure(503, "Model unavailable.", rid)
+        return failure(
+            503,
+            "Model unavailable. Check /readyz before retrying.",
+            rid,
+            reason=details.reason,
+        )
     if (
         response.is_success
         and payload.stream
@@ -141,19 +157,40 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
                     details.output_tokens = count
             except (ValueError, RecursionError):
                 details.reason = "invalid_upstream_response"
-                return failure(503, "Invalid model response.", rid)
+                return failure(
+                    503, "Invalid model response.", rid, reason=details.reason
+                )
             return Response(raw, media_type="application/json")
         details.reason = (
             "upstream_http_error"
             if not response.is_success
             else "invalid_upstream_response"
         )
-        if response.status_code in {400, 413, 429}:
-            return failure(response.status_code, "Model declined this request.", rid)
-        return failure(503, "Model unavailable.", rid)
+        if response.status_code == 429:
+            details.reason = "upstream_busy"
+            return failure(
+                429,
+                "The model server is busy. Retry with backoff.",
+                rid,
+                reason=details.reason,
+            )
+        if response.status_code in {400, 413}:
+            details.reason = "upstream_rejected"
+            return failure(
+                response.status_code,
+                "Model declined this request. Check its size and generation settings.",
+                rid,
+                reason=details.reason,
+            )
+        return failure(
+            503,
+            "Model unavailable. Check /readyz before retrying.",
+            rid,
+            reason=details.reason,
+        )
     except httpx.HTTPError as exc:
         details.reason = upstream_reason(exc)
-        return failure(503, "Model response interrupted.", rid)
+        return failure(503, "Model response interrupted.", rid, reason=details.reason)
     finally:
         with anyio.CancelScope(shield=True):
             await response.aclose()

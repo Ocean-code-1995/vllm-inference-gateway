@@ -199,7 +199,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertFalse(self.calls)
 
-    async def test_public_name_is_used_for_discovery_readiness_and_requests(self) -> None:
+    async def test_public_name_is_used_for_discovery_readiness_and_requests(
+        self,
+    ) -> None:
         """Verify public discovery and reject a private checkpoint ID on client routes.
 
         Returns:
@@ -210,11 +212,16 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([card["id"] for card in models.json()["data"]], [self.alias])
         self.assertEqual((await self.client.get("/readyz")).json()["model"], self.alias)
         for route in ("/v1/chat/completions", "/gateway/v1/token-count"):
-            response = await self.client.post(route, json=self.payload, headers=self.headers)
+            response = await self.client.post(
+                route, json=self.payload, headers=self.headers
+            )
             self.assertEqual(response.status_code, 200)
             self.assertEqual(json.loads(self.calls[-1].content)["model"], self.alias)
-            rejected = await self.client.post(route, headers=self.headers,
-                json={**self.payload, "model": "org/checkpoint-weights"})
+            rejected = await self.client.post(
+                route,
+                headers=self.headers,
+                json={**self.payload, "model": "org/checkpoint-weights"},
+            )
             self.assertEqual(rejected.status_code, 400)
 
     async def test_discovery_vision_and_errors(self) -> None:
@@ -406,6 +413,8 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             json.loads(rejected.records[0].getMessage())["reason"], "concurrency_limit"
         )
+        self.assertEqual(response.json()["error"]["reason"], "concurrency_limit")
+        self.assertNotIn("Retry-After", response.headers)
         self.delayed.finish.set()
         for result in await asyncio.gather(*streams):
             self.assertTrue(result.content.endswith(b"[DONE]\n\n"))
@@ -438,6 +447,60 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.client.get("/v1/models", headers=other)).status_code, 200
         )
+
+    async def test_rate_limit_reports_remaining_window(self) -> None:
+        """Check retry timing with a deterministic clock at the rolling boundary.
+
+        Returns:
+            None once the same request succeeds after the advertised delay.
+        """
+        await self.configure("text", limits=AdmissionLimits(requests_per_minute=1))
+        with patch("inference_gateway.api.admission.time") as clock:
+            clock.monotonic.return_value = 100
+            await self.client.get("/v1/models", headers=self.headers)
+            clock.monotonic.return_value = 145.4
+            response = await self.client.get("/v1/models", headers=self.headers)
+            self.assertEqual(response.status_code, 429)
+            self.assertEqual(response.headers["Retry-After"], "15")
+            error = response.json()
+            self.assertEqual(error["request_id"], response.headers["x-request-id"])
+            self.assertEqual(error["error"]["reason"], "rate_limit")
+            self.assertEqual(error["error"]["code"], 429)
+            clock.monotonic.return_value = 160.4
+            self.assertEqual(
+                (await self.client.get("/v1/models", headers=self.headers)).status_code,
+                200,
+            )
+
+    async def test_public_failure_reasons(self) -> None:
+        """Distinguish validation, authorization and upstream failures safely.
+
+        Returns:
+            None once clients can identify each recovery action from the response.
+        """
+        route = "/v1/chat/completions"
+        unauth = await self.client.post(route, json=self.payload)
+        self.assertEqual(unauth.headers["WWW-Authenticate"], "Bearer")
+        self.assertEqual(unauth.json()["error"]["reason"], "invalid_key")
+        invalid = await self.client.post(
+            route,
+            headers=self.headers,
+            json={**self.payload, "max_tokens": "private-value"},
+        )
+        self.assertEqual(invalid.json()["error"]["reason"], "invalid_request")
+        self.assertIn("max_tokens", invalid.json()["error"]["message"])
+        self.assertNotIn("private-value", invalid.text)
+        unknown = await self.client.post(
+            route, headers=self.headers, json={**self.payload, "model": "private-name"}
+        )
+        self.assertEqual(unknown.json()["error"]["reason"], "unknown_model")
+        self.status = 429
+        busy = await self.client.post(route, headers=self.headers, json=self.payload)
+        self.assertEqual(busy.json()["error"]["reason"], "upstream_busy")
+        self.assertNotIn("Retry-After", busy.headers)
+        self.timeout = True
+        timeout = await self.client.post(route, headers=self.headers, json=self.payload)
+        self.assertEqual(timeout.json()["error"]["reason"], "upstream_timeout")
 
     async def test_invalid_images_never_reach_inference(self) -> None:
         """Reject invalid type, bytes, pixel size, and count on a verified deployment.
