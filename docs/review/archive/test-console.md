@@ -38,4 +38,4 @@ For the reply metrics check, Chromium sent “Name three planets in a single sen
 
 ## Acceptance
 
-Accepted on 2026-12-10. The [operator handbook](../../handbook/operations/gateway-api.md#test-a-model-in-the-browser) covers console access, session behavior and per-reply metrics. The [live NVIDIA console test](../../todos/live-nvidia-console.md) remains open.
+Accepted on 2026-12-10. The [operator handbook](../../handbook/operations/gateway-api.md#test-a-model-in-the-browser) covers console access, session behavior and per-reply metrics. The [live NVIDIA console test](../../todos/hardware-acceptance.md#nvidia-console) remains open.

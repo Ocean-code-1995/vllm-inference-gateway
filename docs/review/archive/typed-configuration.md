@@ -1,6 +1,6 @@
 # Typed deployment configuration
 
-Accepted in [PR 10](https://github.com/Ocean-code-1995/vllm-inference-gateway/pull/10). The handbook covers [launcher settings](../../handbook/operations/startup.md#configure-the-gateway), [model profile migration](../../handbook/operations/startup.md#serving-profile-settings) and [gateway policy](../../handbook/operations/gateway-api.md#gateway-policy). [Live restart checks](../../todos/typed-configuration.md) remain open.
+Accepted in [PR 10](https://github.com/Ocean-code-1995/vllm-inference-gateway/pull/10). The handbook covers [launcher settings](../../handbook/operations/startup.md#configure-the-gateway), [model profile migration](../../handbook/operations/startup.md#serving-profile-settings) and [gateway policy](../../handbook/operations/gateway-api.md#gateway-policy). [Live restart checks](../../todos/hardware-acceptance.md#policy-only-restart) remain open.
 
 ## Verification on refactor/typed-configuration
 

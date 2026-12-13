@@ -1,5 +1,7 @@
 # Start a local model
 
+[First launch](../../how-to/getting-started.md) · [Configure a model](../../how-to/configure-a-model.md) · [Start](../../how-to/start-the-gateway.md) · [Troubleshoot](../../how-to/troubleshoot-startup.md) · [Stop](../../how-to/stop-the-gateway.md)
+
 Install Make, uv, and Python 3.10 or later. Run the launcher on the machine that owns the GPU.
 
 | Target | Runtime prerequisites |
@@ -7,13 +9,7 @@ Install Make, uv, and Python 3.10 or later. Run the launcher on the machine that
 | NVIDIA | Linux, a supported NVIDIA GPU and driver, NVIDIA Container Toolkit, Docker, and Docker Compose with GPU support. The Compose file pins the multi-architecture vLLM 0.34.0 image by digest. |
 | Apple | Apple Silicon, macOS 15 or later, a logged-in GUI session for launchd, and a native vllm-metal 0.34.0 environment. The launcher checks `VLLM_METAL_PYTHON`, then the interpreter beside `vllm` on PATH, then `~/.venv-vllm-metal/bin/python`. See the [release installation guide](https://github.com/vllm-project/vllm-metal/blob/v0.34.0/docs/installation.md). |
 
-Issue a client key before starting the deployment. This captures the one-time secret in your current shell and makes it available to the streaming smoke client.
-
-```sh
-export GATEWAY_API_KEY="$(make -s key-issue)"
-```
-
-Each client can have its own key. The public ID is the portion between `gw_` and the first period. Revoke that ID with `make key-revoke KEY_ID=<id>`. Revocation applies to subsequent requests immediately. Keep issued secrets in your secret manager. The launcher stores client verifiers under `.gateway/keys/`.
+[Create a service account and issue a key](access.md#first-key) for the public model name before the first inference request. Startup initializes an empty access store if needed. Probes can succeed while all inference requests are denied. Export the one-time secret as `GATEWAY_API_KEY` for the streaming smoke client. Existing installations must [migrate file verifiers](access.md#upgrade-from-file-verifiers) before startup.
 
 Run `make start` to detect the local target. Use `make start TARGET=nvidia` or `make start TARGET=apple` to select it explicitly.
 
@@ -67,7 +63,7 @@ The last profile that passed readiness is stored in `.gateway/<target>/last-good
 
 To stop NVIDIA serving, identify this project’s gateway and inference containers with `docker ps` and stop both with `docker stop`. On Apple, use `launchctl list` to find the repository’s two labels. Run `launchctl bootout "gui/$(id -u)/<label>"` first for the label ending in `.api`, then for its matching engine label. Starting again uses the selected profile and cached weights.
 
-Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [startup plan](../../todos/model-startup-plan.md).
+Run `make test` for launcher and repository tests. Hardware acceptance still requires cold and cached starts and a streamed completion on each supported machine. For vision profiles, send the same question with two different known images and check the answers. See the [hardware checklist](../../todos/hardware-acceptance.md).
 
 ## Follow live logs
 

@@ -2,7 +2,7 @@
 
 An operator should be able to start a model on either supported runtime and test it through the same authenticated HTTP interface used by applications. The gateway owns loopback port 8000 and forwards admitted requests to the private engine. Apple text inference, streaming, and cached restart have been exercised on an M4. NVIDIA and image inference still need target-hardware acceptance. See the [startup guide](../../handbook/operations/startup.md) and [project roadmap](../../../README.md).
 
-The runtime lifecycle, authenticated gateway and browser console have shipped. Operator instructions are in the [gateway handbook](../../handbook/operations/gateway-api.md#test-a-model-in-the-browser). Remaining hardware checks are tracked in the [NVIDIA](../../todos/live-nvidia-console.md) and [vision](../../todos/live-vision.md) to-dos.
+The runtime lifecycle, authenticated gateway and browser console have shipped. Operator instructions are in the [gateway handbook](../../handbook/operations/gateway-api.md#test-a-model-in-the-browser). Remaining hardware checks are tracked in the [NVIDIA](../../todos/hardware-acceptance.md#nvidia-console) and [vision](../../todos/hardware-acceptance.md#vision) to-dos.
 
 ## Delivery sequence
 
@@ -12,7 +12,7 @@ The runtime lifecycle, authenticated gateway and browser console have shipped. O
 | [Authenticated gateway](../../handbook/operations/gateway-api.md#public-api-contract) · `feat/authenticated-gateway` | Move the client endpoint behind bearer authentication and exercise it with the existing smoke test. |
 | [Test console](test-console.md) · `feat/test-console` | Exercise the same public routes from a browser using a small TypeScript client module. |
 
-The console review records the Elumena comparison and accepted implementation. Track the remaining [live NVIDIA console test](../../todos/live-nvidia-console.md).
+The console review records the Elumena comparison and accepted implementation. Track the remaining [live NVIDIA console test](../../todos/hardware-acceptance.md#nvidia-console).
 
 ## Two paths through the system
 

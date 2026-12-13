@@ -2,7 +2,7 @@
 
 Accepted by the repository owner on 2026-12-10. The operator reference is [Serving profile settings](../../handbook/operations/startup.md#serving-profile-settings).
 
-Compatibility fixtures reproduced the prior Apple and NVIDIA deployment identities. On an M4 MacBook Air, offline startup reused the healthy process and deployment for `mlx-community/Qwen3-0.6B-4bit` at revision `73e3e38d981303bc594367cd910ea6eb48349da8` with vLLM Metal 0.34.0. The smoke request returned three content chunks and the final `[DONE]` event. Live CUDA and image-inference acceptance remain in the [startup plan](../../todos/model-startup-plan.md).
+Compatibility fixtures reproduced the prior Apple and NVIDIA deployment identities. On an M4 MacBook Air, offline startup reused the healthy process and deployment for `mlx-community/Qwen3-0.6B-4bit` at revision `73e3e38d981303bc594367cd910ea6eb48349da8` with vLLM Metal 0.34.0. The smoke request returned three content chunks and the final `[DONE]` event. Live CUDA and image-inference acceptance remain in the [hardware checklist](../../todos/hardware-acceptance.md).
 
 Implementation branch — `refactor/typed-launch-profiles`, after the [runtime lifecycle refactor](runtime-lifecycle.md) and before the [authenticated gateway](authenticated-gateway.md).
 

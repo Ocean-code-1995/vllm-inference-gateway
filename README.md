@@ -8,11 +8,21 @@ The system is designed to run on NVIDIA DGX Spark as well as other CUDA-capable 
 
 ## Local startup
 
-Issue a client key with `make key-issue`, then run `make start` for guided model selection on a supported host. See the [startup guide](docs/handbook/operations/startup.md) for runtime prerequisites, unattended deployment, and recovery.
+**[From a fresh checkout to your first chat](docs/how-to/getting-started.md)** covers the whole setup. On a private Mac, run `make console-trust` once per certificate. Start the console with `make console-local`, deploy a model from a second terminal with `make start TARGET=apple` or `make start TARGET=nvidia`, then grant a key access to its public name.
+
+For another application, [hand over a scoped key](docs/how-to/onboard-a-consumer.md) using a one-time link. The recipient collects the key on a separate page and receives the model name and API endpoint.
+
+Browse the [how-to guides](docs/how-to/README.md) for individual tasks or the [startup handbook](docs/handbook/operations/startup.md) for runtime requirements, configuration and recovery.
 
 ## Goal
 
-The goal is to provide more than a thin wrapper around `vllm serve`.
+Inference Gateway is a standalone inference service. Other services call its OpenAI-compatible API and manage their own end users. The bundled console is for operators and model testing.
+
+**What finished means for a single-node deployment**
+
+> You can take a clean installation of the software, deliver it to a simulated customer environment, configure administrators, deploy a model, authorize applications, process real inference requests, monitor usage, revoke access, recover the installation and hand it over to another operator without depending on your personal development environment.
+
+The optional [Apple Metal rehearsal](docs/how-to/getting-started.md#verify-access-and-recovery-on-apple-metal) checks access and recovery on a running Mac. Clean installation and independent handover still require separate verification.
 
 Inference Gateway should make self-hosted LLMs easier to deploy, operate, benchmark, and tune for real production workloads.
 
