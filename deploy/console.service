@@ -1,0 +1,21 @@
+[Unit]
+Description=Inference operator console
+After=network-online.target
+
+[Service]
+User=inference-gateway
+WorkingDirectory=/opt/inference/current
+EnvironmentFile=/etc/inference/operator.env
+LoadCredential=oidc:/etc/inference/oidc.json
+LoadCredential=tls:/etc/inference/loopback.key
+Environment=GATEWAY_OIDC_FILE=%d/oidc HF_HUB_OFFLINE=1 GATEWAY_OFFLINE=1 HF_HUB_CACHE=/opt/inference/current/hub
+ExecStart=/opt/inference/current/.venv/bin/gateway console --cert /etc/inference/loopback.crt --key ${CREDENTIALS_DIRECTORY}/tls --port 8443
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/inference /opt/inference/current/.gateway
+
+[Install]
+WantedBy=multi-user.target

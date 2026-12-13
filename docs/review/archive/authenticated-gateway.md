@@ -8,7 +8,7 @@ Accepted by the repository owner on 2026-12-10. See the [public API contract](..
 
 - All 26 local tests passed in the project environment and on Python 3.10. Fake-upstream checks cover validation before dispatch, revocation, per-key admission, incremental delivery before completion, cancellation, and interruption after the first delta. Static typing passed.
 - On the M4 MacBook Air with vLLM Metal 0.34.0 and cached `mlx-community/Qwen3-0.6B-4bit` revision `73e3e38d981303bc594367cd910ea6eb48349da8`, discovery, capabilities, JSON chat and repeated startup passed. The final count-to-five smoke request returned 10 content chunks and `[DONE]` in 0.54 seconds. Both listeners rejected unauthenticated model discovery. The engine rejected the gateway client credential, and revocation prevented reuse at the gateway.
-- The API image built successfully. Docker Compose with a temporary CPU stub verified readiness, authenticated inference and zero published engine ports. Live NVIDIA generation and two-image semantic acceptance remain in the [startup plan](../../todos/model-startup-plan.md).
+- The API image built successfully. Docker Compose with a temporary CPU stub verified readiness, authenticated inference and zero published engine ports. Live NVIDIA generation and two-image semantic acceptance remain in the [hardware checklist](../../todos/hardware-acceptance.md).
 
 After the settings and error-response refactor, the suite passed all 27 tests, including nondefault admission limits and discovery timeouts.
 

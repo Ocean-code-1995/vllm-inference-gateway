@@ -15,4 +15,4 @@ The interactive `make start TARGET=apple` follower highlighted a 401 warning in 
 
 ## Acceptance
 
-Accepted on 2026-12-10. See [Follow live logs](../../handbook/operations/startup.md#follow-live-logs) for operator guidance and the [NVIDIA hardware check](../../todos/live-nvidia-console.md) for outstanding verification.
+Accepted on 2026-12-10. See [Follow live logs](../../handbook/operations/startup.md#follow-live-logs) for operator guidance and the [NVIDIA hardware check](../../todos/hardware-acceptance.md#nvidia-console) for outstanding verification.

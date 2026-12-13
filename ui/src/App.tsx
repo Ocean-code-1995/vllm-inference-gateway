@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   connect,
+  gatewayNotice,
   countTokens,
   streamChat,
   REPLY_TOKENS,
@@ -98,7 +99,13 @@ function diagnostic(error: unknown) {
   return error instanceof Error ? error.message : "Request failed.";
 }
 
-export function App() {
+export function App({
+  managementAvailable = false,
+  onStream,
+}: {
+  managementAvailable?: boolean;
+  onStream?: (sending: boolean) => void;
+}) {
   const [key, setKey] = useState(""),
     [deployment, setDeployment] = useState<Deployment | null>(null);
   const [connecting, setConnecting] = useState(false),
@@ -182,21 +189,50 @@ export function App() {
     setReading(false);
     follow.current = true;
   }
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!managementAvailable || deployment || connecting || error) return;
+    const controller = new AbortController();
+    async function check() {
+      if (document.hidden) return;
+      const result = await gatewayNotice(controller.signal).catch(
+        () =>
+          "Could not check gateway status. Check that the console is running.",
+      );
+      if (!controller.signal.aborted) setNotice(result);
+    }
+    void check();
+    const timer = window.setInterval(check, 15000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [managementAvailable, deployment, connecting, error]);
   async function unlock() {
     if (!key.trim() || connecting) return;
     setConnecting(true);
+    setNotice("");
     setError("");
     const controller = new AbortController();
     current.current = controller;
     try {
-      const result = await connect(key.trim(), controller.signal);
+      const timeout = AbortSignal.timeout(15000);
+      const result = await connect(
+        key.trim(),
+        AbortSignal.any([controller.signal, timeout]),
+      );
       if (!controller.signal.aborted) {
         setKey(key.trim());
         setDeployment(result);
         composer.current?.focus();
       }
     } catch (e) {
-      if (!controller.signal.aborted) setError(diagnostic(e));
+      if (!controller.signal.aborted)
+        setError(
+          e instanceof DOMException && e.name === "TimeoutError"
+            ? "Connection timed out. Check the gateway terminal and try again."
+            : diagnostic(e),
+        );
     } finally {
       if (current.current === controller) current.current = null;
       setConnecting(false);
@@ -268,6 +304,7 @@ export function App() {
       }
     }
   }
+  useEffect(() => onStream?.(sending), [sending, onStream]);
   function stop() {
     current.current?.abort();
     current.current = null;
@@ -292,7 +329,7 @@ export function App() {
             <Terminal size={30} />
           </div>
           <h1>Model Test Chat</h1>
-          <label htmlFor="access">Gateway key</label>
+          <label htmlFor="access">API key</label>
           <input
             id="access"
             type="password"
@@ -300,9 +337,17 @@ export function App() {
             autoFocus
             disabled={connecting}
             value={key}
-            placeholder="Enter your bearer key"
-            onChange={(e) => setKey(e.target.value)}
+            placeholder="Enter your API key"
+            onChange={(e) => {
+              setKey(e.target.value);
+              setError("");
+            }}
           />
+          {notice && !error && (
+            <p role="status" className="notice">
+              {notice}
+            </p>
+          )}
           {error && (
             <p role="alert" className="notice">
               {error}
@@ -311,6 +356,22 @@ export function App() {
           <button disabled={connecting || !key.trim()}>
             {connecting ? "Connecting…" : "Connect"} <ArrowUpRight size={16} />
           </button>
+          <small>
+            {managementAvailable ? (
+              <>
+                Don’t have an API key?{" "}
+                <a
+                  href="/console/api-keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Create or manage API keys ↗
+                </a>
+              </>
+            ) : (
+              "Contact your administrator for an API key."
+            )}
+          </small>
         </form>
       </main>
     );
@@ -385,7 +446,9 @@ export function App() {
                 <div className="answer">
                   <small title={deployment.model}>
                     <Terminal size={14} />
-                    {deployment.model.slice(deployment.model.lastIndexOf("/") + 1)}
+                    {deployment.model.slice(
+                      deployment.model.lastIndexOf("/") + 1,
+                    )}
                   </small>
                   {t.answer ? (
                     <Markdown source={t.answer} />

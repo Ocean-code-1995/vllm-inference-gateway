@@ -99,7 +99,9 @@ def deploy(
             and "NO_COLOR" not in os.environ
             and os.getenv("TERM") != "dumb"
         )
-        reader = threading.Thread(target=display_logs, args=(follower.stdout, color, service.log_file_labels))
+        reader = threading.Thread(
+            target=display_logs, args=(follower.stdout, color, service.log_file_labels)
+        )
         reader.start()
         log_session.callback(reader.join)
         log_session.callback(follower.terminate)
@@ -120,6 +122,20 @@ def deploy(
             if previous.exists() and read_mapping(previous) != settings:
                 write_atomic(previous.with_name("previous.yaml"), previous.read_bytes())
             save_yaml(previous, settings)
+            write_atomic(
+                state / "last-deployment.json",
+                json.dumps(
+                    {
+                        "target": runtime.name,
+                        "model": profile.served_model_name,
+                        "checkpoint": profile.model,
+                        "revision": profile.revision,
+                        "context": profile.max_model_len,
+                        "inputs": profile.inputs,
+                        "at": int(time.time()),
+                    }
+                ).encode(),
+            )
             print(
                 f"Ready: {service.base_url}/v1 ({time.perf_counter() - start_time:.1f} s)"
             )
@@ -133,7 +149,7 @@ def deploy(
             else:
                 print(
                     f"Open {service.base_url}/console/ in your browser, "
-                    "enter your gateway key, and click Connect to test the model."
+                    "enter your API key, and click Connect to test the model."
                 )
             return follower
         time.sleep(2)

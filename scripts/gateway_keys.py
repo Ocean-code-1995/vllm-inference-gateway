@@ -1,28 +1,9 @@
-"""Issue a gateway key on stdout or revoke its public ID."""
+"""Compatibility entry point for repository Make targets."""
 
-import argparse
+import sys
 from pathlib import Path
-
-from inference_gateway.api.auth import issue, revoke
-
-
-def main() -> None:
-    """Manage verifiers for this repository.
-
-    Returns:
-        None after issuing or revoking a key.
-    """
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("issue")
-    commands.add_parser("revoke").add_argument("key_id")
-    args = parser.parse_args()
-    directory = Path(__file__).resolve().parents[1] / ".gateway/keys"
-    if args.command == "issue":
-        print(issue(directory))
-    else:
-        revoke(directory, args.key_id)
-
+from inference_gateway.cli import main
 
 if __name__ == "__main__":
-    main()
+    sys.argv.insert(1, "keys")
+    main(Path(__file__).resolve().parents[1])

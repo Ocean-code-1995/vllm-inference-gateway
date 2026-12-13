@@ -78,6 +78,13 @@ textarea:focus-visible {
   letter-spacing: -0.04em;
   margin: 4px 0 24px;
 }
+.access small {
+  text-align: center;
+}
+.access .notice {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .access label,
 .bar {
   font-size: 14px;

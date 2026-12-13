@@ -1,12 +1,13 @@
 # Manage a single model deployment from the console
 
-After host setup, an operator can open **Models** with an empty cache, download a pinned Hugging Face revision, configure it, deploy it and stream a reply in **Chat**. Models stays available during startup, shutdown and failed replacements. Support one host and one active deployment across Apple Metal and NVIDIA Docker.
+The [operator console](../../src/inference_gateway/management.py) already runs independently of the model and supports launching [host-approved profiles](../../src/inference_gateway/deployments.py) through **Deployments**. The remaining goal is interactive model management.
+
+After host setup, an operator should be able to open **Models** with an empty cache, download a pinned Hugging Face revision, configure it, deploy it and stream a reply in **Chat**. Models stays available during startup, shutdown and failed replacements. Support one host and one active deployment across Apple Metal and NVIDIA Docker.
 
 ## 1. Keep Models available independently
 
-The [gateway](../../src/inference_gateway/api/app.py) currently serves the console with one fixed profile. Give the console and a local management service an independent lifetime. Keep the existing Chat URL working and define how the browser reaches the inference gateway during restarts. Verify both Apple launchd and NVIDIA Compose can stop serving without stopping management.
+Preserve the independent management service, loopback binding, operator authentication and origin checks. Keep inference credentials scoped to inference. Verify that stopping Apple launchd or NVIDIA Compose leaves management and the existing Chat URL accessible during restarts.
 
-- Bind management to loopback. Provision a separate operator credential during setup, validate browser origins and keep inference keys scoped to inference. Keep host controls and Docker access out of the public gateway. Expose only typed operations on known resources.
 - Show the active target, model ID, pinned revision, public name, context window and readiness. List cached revisions and free space on the configured cache volume. Distinguish an empty deployment from a failed probe.
 - Treat an unreachable gateway or a 503 from `/readyz` as unavailable for Chat. Require 200 with the expected public name and a matching deployment record before enabling **Open in Chat**. A replacement may reuse the same public name.
 
@@ -28,7 +29,11 @@ Use the [runtime lifecycle](../../src/inference_gateway/runtime/contract.py) for
 
 Show startup stages and a recovery action on failure. Preserve the [last working profile](../handbook/operations/startup.md) and its weights. Offer **Restore** and probe it again. On a first launch failure, return to editable settings. Once ready, open a fresh Chat with the verified public name, refreshed capabilities and context limit. Use the existing inference authentication flow.
 
-**Verify** a cold Qwen download through the first streamed reply on Apple, then stop and restart from cache. Force a failed replacement, restore the previous model and stream again. Race CLI and UI deployments and confirm only one proceeds. Repeat on [NVIDIA](live-nvidia-console.md) and track [vision verification](live-vision.md) separately. Record hardware, driver where applicable, runtime, revision, settings and workload for each run.
+**Verify** a cold Qwen download through the first streamed reply on Apple, then stop and restart from cache. Force a failed replacement, restore the previous model and stream again. Race CLI and UI deployments and confirm only one proceeds. Repeat on [NVIDIA](hardware-acceptance.md#nvidia-console) and track [vision verification](hardware-acceptance.md#vision) separately. Record hardware, driver where applicable, runtime, revision, settings and workload for each run.
+
+### Startup failure diagnostics
+
+The [launcher](../../scripts/serving.py) reports a failed process or readiness timeout with a log inspection command. Add the affected model name and a short sanitized diagnostic excerpt. Test unattended startup with both failures and missing logs. Preserve the recovery profile and keep credentials and prompt contents out of the excerpt.
 
 ## 4. Remove revisions and observe memory
 
@@ -39,6 +44,6 @@ Show startup stages and a recovery action on failure. Preserve the [last working
 
 ## Review and closeout
 
-Keep host installation, emergency CLI recovery, remote administration, multi-model scheduling and Grafana outside this delivery. Resolve the local service startup mechanism and operator credential lifecycle before enabling writes.
+Keep host installation, emergency CLI recovery, remote administration, multi-model scheduling and Grafana outside this delivery. Restrict new write operations to authorized operators.
 
 Move the plan to review with test evidence and links to outstanding hardware checks. After acceptance, document setup, deployment, cleanup and recovery in the [startup guide](../handbook/operations/startup.md) and the Models-to-Chat workflow in the [console guide](../handbook/operations/gateway-api.md#test-a-model-in-the-browser). Link the accepted sections before archiving.

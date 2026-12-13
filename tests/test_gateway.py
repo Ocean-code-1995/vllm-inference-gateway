@@ -3,21 +3,27 @@
 import asyncio
 import json
 import tempfile
-from unittest.mock import patch
 import unittest
 from collections.abc import AsyncIterator
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 from starlette.types import Message
 
-from inference_gateway.observability.terminal import render
+from inference_gateway.access_store import check_store
+from inference_gateway.api.app import create_app
 from inference_gateway.api.request_diagnostics import RequestDiagnostics
 from inference_gateway.api.stream_stats import StreamStats
-from inference_gateway.api.app import create_app
-from inference_gateway.api.auth import issue, require_keys, revoke
-from inference_gateway.config.gateway import LEGACY_POLICY, AdmissionLimits, GatewayTimeouts
 from inference_gateway.api.upstream import vision_probe
+from inference_gateway.config.gateway import (
+    LEGACY_POLICY,
+    AdmissionLimits,
+    GatewayTimeouts,
+)
+from inference_gateway.credentials import manage
+from inference_gateway.grants import SCOPES, Account, Key
+from inference_gateway.observability.terminal import render
 from inference_gateway.profiles.models import parse_profile
 
 
@@ -33,6 +39,7 @@ class DelayedStream(httpx.AsyncByteStream):
         self.finish = asyncio.Event()
         self.closed = asyncio.Event()
         self.fail_read = False
+        self.usage = False
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         """Emit bytes in separate phases.
@@ -44,6 +51,9 @@ class DelayedStream(httpx.AsyncByteStream):
         await self.finish.wait()
         if self.fail_read:
             raise httpx.ReadTimeout("upstream read timed out")
+        if self.usage:
+            yield b'data: {"choices":[],"us'
+            yield b'age":{"completion_tokens":1}}\n\n'
         yield b"data: [DONE]\n\n"
 
     async def aclose(self) -> None:
@@ -68,8 +78,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(tmp.cleanup)
         self.keys = Path(tmp.name) / "keys"
         with self.assertRaises(ValueError):
-            require_keys(self.keys)
-        self.token = issue(self.keys)
+            check_store(self.keys)
+        self.policy = Account(
+            account="test", owner="tester", scopes=SCOPES, models=["org/model"]
+        )
+        manage(self.keys, "test", "create", policy=self.policy)
+        self.grant=Key(account="test",name="test",days=1,scopes=SCOPES,models=["org/model"])
+        self.token = str(manage(self.keys, "test", "issue", key=self.grant)["secret"])
         self.headers = {"authorization": "Bearer " + self.token}
         self.calls: list[httpx.Request] = []
         self.alias = "org/model"
@@ -136,7 +151,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         if self.timeout:
             raise httpx.ReadTimeout("fake")
         if request.url.path == "/tokenize":
-            return httpx.Response(self.status, json={"tokens": [10, 11], "count": 2})
+            return httpx.Response(200, json={"tokens": [10, 11], "count": 2})
         if request.url.path == "/v1/models":
             return httpx.Response(self.status, json={"data": [{"id": self.alias}]})
         if json.loads(request.content).get("stream"):
@@ -189,7 +204,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             ).status_code,
             400,
         )
-        revoke(self.keys, self.token.split(".")[0][3:])
+        manage(self.keys, "test", "revoke", self.token.split(".")[0][3:])
         response = await self.client.post(
             route, headers=self.headers, json=self.payload
         )
@@ -255,7 +270,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         for body in [self.payload, vision_probe(self.alias)]:
             response = await self.client.post(route, json=body, headers=self.headers)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(json.loads(self.calls[-1].content), body)
+            self.assertEqual(
+                json.loads(self.calls[-1].content), {"max_tokens": 254, **body}
+            )
         invalid = {
             **self.payload,
             "messages": [
@@ -401,10 +418,11 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             for _ in range(2)
         ]
         for _ in range(100):
-            if len(self.calls) == 2:
+            if len(self.calls) == 4:
                 break
             await asyncio.sleep(0.01)
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(sum(call.url.path == "/tokenize" for call in self.calls), 2)
         with self.assertLogs("inference_gateway.events", level="WARNING") as rejected:
             response = await self.client.post(
                 route, json=self.payload, headers=self.headers
@@ -443,7 +461,10 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             json.loads(limited.records[0].getMessage())["reason"], "rate_limit"
         )
-        other = {"Authorization": "Bearer " + issue(self.keys)}
+        other = {
+            "Authorization": "Bearer "
+            + str(manage(self.keys, "test", "issue", key=self.grant)["secret"])
+        }
         self.assertEqual(
             (await self.client.get("/v1/models", headers=other)).status_code, 200
         )
@@ -538,16 +559,22 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 400)
         self.assertEqual(len(self.calls), before)
 
-    async def test_startup_requires_a_client_key(self) -> None:
-        """Refuse service startup with an empty verifier directory.
+    async def test_startup_without_grants(self) -> None:
+        """Serve probes but deny inference until a key is issued.
 
         Returns:
-            None after checking the actual application lifespan.
+            None after testing revocation and live provisioning in one lifespan.
         """
-        revoke(self.keys, self.token.split(".")[0][3:])
-        with self.assertRaisesRegex(ValueError, "make key-issue"):
-            async with self.app.router.lifespan_context(self.app):
-                self.fail("Startup accepted an empty verifier directory")
+        manage(self.keys, "test", "revoke", self.token.split(".")[0][3:])
+        async with self.app.router.lifespan_context(self.app):
+            self.assertEqual((await self.client.get("/healthz")).status_code, 200)
+            for path in ("/v1/chat/completions", "/gateway/v1/token-count"):
+                response = await self.client.post(path, headers=self.headers, json=self.payload)
+                self.assertEqual(response.status_code, 401)
+            self.assertEqual((await self.client.get("/v1/models")).status_code, 401)
+            issued = manage(self.keys, "test", "issue", key=self.grant)
+            response = await self.client.get("/v1/models", headers={"Authorization": "Bearer " + str(issued["secret"])})
+            self.assertEqual(response.status_code, 200)
 
     async def test_timeout_after_first_delta(self) -> None:
         """Keep partial output and release the upstream after a midstream timeout.
@@ -689,3 +716,141 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.json(), {"prompt_tokens": 2})
         self.assertEqual(self.calls[-1].url.path, "/tokenize")
         self.assertEqual(json.loads(self.calls[-1].content), payload)
+
+    async def test_access_denied_before_private_calls(self) -> None:
+        """Prevent a narrowed credential from using the parent's broader rights.
+
+        Returns:
+            None after checking scope, model, missing policy and account removal.
+        """
+        key = self.grant.model_copy(update={"scopes": frozenset({"models:read"})})
+        token = manage(self.keys, "test", "issue", key=key)["secret"]
+        headers = {"Authorization": f"Bearer {token}"}
+        for path in ("/v1/chat/completions", "/gateway/v1/token-count"):
+            response = await self.client.post(path, headers=headers, content=b"invalid")
+            self.assertEqual(response.status_code, 403)
+            self.assertNotIn(str(token), response.text)
+        self.assertFalse(self.calls)
+        narrowed = self.policy.model_copy(update={"scopes": frozenset({"models:read"})})
+        manage(self.keys, "test", "update", policy=narrowed)
+        denied = await self.client.post(
+            "/v1/chat/completions", headers=self.headers, json=self.payload
+        )
+        self.assertEqual(denied.status_code, 403)
+        with self.assertRaises(ValueError):
+            manage(self.keys, "test", "issue", key=self.grant)
+        self.assertFalse(self.calls)
+        (self.keys / "access.sqlite3").rename(self.keys / "offline")
+        self.assertEqual(
+            (await self.client.get("/v1/models", headers=headers)).status_code, 503
+        )
+
+    async def test_output_limits_and_accounting(self) -> None:
+        """Bound output and reconcile both public stream modes against one budget.
+
+        Returns:
+            None after confirming only trusted usage is charged on completion.
+        """
+        from inference_gateway.api.usage import report
+
+        policy = self.policy.model_copy(update={"daily": 10})
+        manage(self.keys, "test", "update", policy=policy)
+        route = "/v1/chat/completions"
+        for ceiling in (255, 10000):
+            error = await self.client.post(
+                route,
+                headers=self.headers,
+                json={**self.payload, "max_tokens": ceiling},
+            )
+            self.assertEqual(error.status_code, 400)
+        self.assertFalse(any(c.url.path == route for c in self.calls))
+        self.delayed.finish.set()
+        self.delayed.usage = True
+        for visible in (False, True):
+            result = await self.client.post(
+                route,
+                headers=self.headers,
+                json={
+                    **self.payload,
+                    "stream": True,
+                    "stream_options": {"include_usage": visible},
+                    "max_tokens": 4,
+                },
+            )
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(b"completion_tokens" in result.content, visible)
+            self.assertTrue(result.content.endswith(b"[DONE]\n\n"))
+            self.assertTrue(
+                json.loads(self.calls[-1].content)["stream_options"]["include_usage"]
+            )
+        self.assertEqual(report(self.keys.parent / "usage")[0]["charged"], 6)
+        other = manage(self.keys, "test", "issue", key=self.grant)["secret"]
+        denied = await self.client.post(
+            route,
+            headers={"Authorization": f"Bearer {other}"},
+            json={**self.payload, "max_tokens": 3},
+        )
+        self.assertEqual(denied.status_code, 429)
+        self.assertEqual(denied.json()["error"]["reason"], "token_budget")
+        self.assertEqual(self.calls[-1].url.path, "/tokenize")
+
+    async def test_shared_slots(self) -> None:
+        """Exercise account-wide and deployment-wide pressure across two credentials.
+
+        Returns:
+            None after distinguishing busy statuses and checking slot release.
+        """
+        route = "/v1/chat/completions"
+        other = manage(self.keys, "test", "issue", key=self.grant)["secret"]
+        headers = {"Authorization": f"Bearer {other}"}
+        await self.configure(
+            "text",
+            limits=LEGACY_POLICY.admission.model_copy(
+                update={"max_active_generations": 1}
+            ),
+        )
+        task = asyncio.create_task(
+            self.client.post(
+                route, json={**self.payload, "stream": True}, headers=self.headers
+            )
+        )
+        try:
+            for _ in range(100):
+                if len(self.calls) >= 2:
+                    break
+                await asyncio.sleep(0.01)
+            self.assertEqual(
+                (
+                    await self.client.post(route, json=self.payload, headers=headers)
+                ).status_code,
+                503,
+            )
+            manage(
+                self.keys,
+                "test",
+                "update",
+                policy=self.policy.model_copy(update={"concurrent": 1}),
+            )
+            self.assertEqual(
+                (
+                    await self.client.post(route, json=self.payload, headers=headers)
+                ).status_code,
+                429,
+            )
+            self.assertEqual(
+                (
+                    await self.client.post(
+                        "/gateway/v1/token-count", json=self.payload, headers=headers
+                    )
+                ).status_code,
+                429,
+            )
+        finally:
+            self.delayed.finish.set()
+            await task
+        self.assertEqual(
+            (
+                await self.client.post(route, json=self.payload, headers=headers)
+            ).status_code,
+            200,
+        )

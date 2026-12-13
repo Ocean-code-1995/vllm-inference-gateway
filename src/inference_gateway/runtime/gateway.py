@@ -43,6 +43,7 @@ def gateway_config(
         {
             "target": target,
             "profile": profile.yaml_settings(),
+            "policy_version": 2,
             "policy": policy.model_dump(),
         },
         sort_keys=True,

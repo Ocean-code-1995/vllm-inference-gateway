@@ -1,7 +1,7 @@
 """Exercise profile selection, model cache reuse and runtime readiness."""
 
-import hashlib
 import contextlib
+import hashlib
 import io
 import json
 import sys
@@ -16,10 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import serving
 import start
 
-from inference_gateway.config.launcher import LauncherSettings
-from inference_gateway.config.gateway import LEGACY_POLICY
-from inference_gateway.api.auth import issue
 from inference_gateway import checkpoints
+from inference_gateway.config.gateway import LEGACY_POLICY
+from inference_gateway.config.launcher import LauncherSettings
+from inference_gateway.credentials import manage
+from inference_gateway.grants import SCOPES, Account, Key
 from inference_gateway.persistence import save_yaml
 from inference_gateway.profiles.loader import read_profile
 from inference_gateway.profiles.models import parse_profile
@@ -43,7 +44,23 @@ class StartupTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.directory = self.root / "model-profiles/apple"
         self.directory.mkdir(parents=True)
-        issue(self.root / ".gateway/keys")
+        directory = self.root / ".gateway/keys"
+        manage(
+            directory,
+            "test",
+            "create",
+            policy=Account(
+                account="test", owner="tester", scopes=SCOPES, models=["model"]
+            ),
+        )
+        manage(
+            directory,
+            "test",
+            "issue",
+            key=Key(
+                account="test", name="test", days=1, scopes=SCOPES, models=["model"]
+            ),
+        )
         self.settings = {
             "model": "org/checkpoint",
             "revision": "a" * 40,
@@ -112,6 +129,33 @@ class StartupTests(unittest.TestCase):
         (self.directory / "local.yaml").write_text("[]")
         with self.assertRaisesRegex(ValueError, "local.yaml"):
             read_profile(self.directory, None)
+
+    def test_clean_offline_start_without_credentials(self) -> None:
+        """Launch from a local snapshot with no keys or remote metadata calls.
+
+        Returns:
+            None after verifying the access store and the deployment handoff.
+        """
+        state=self.root/"empty"
+        (self.directory/"site.yaml").write_text(json.dumps(self.settings))
+        checkpoint=self.root/"cache"/"snapshot"
+        checkpoint.mkdir(parents=True)
+        for name in ("config.json","weights.safetensors"):
+            (checkpoint/name).write_bytes(b"{}")
+        args=self.args.model_copy(update={"profile":"site","non_interactive":True})
+        with (
+            patch.object(start,"STATE",state),
+            patch.dict("os.environ",GATEWAY_OFFLINE="1",HF_HUB_OFFLINE="1"),
+            patch.object(start,"preview") as preview,
+            patch.object(start,"snapshot",return_value=str(checkpoint)) as snapshot,
+        ):
+            with self.assertRaisesRegex(ValueError,"Profile changed"):
+                start.start(args,"f"*64)
+            start.start(args)
+            preview.assert_not_called()
+            self.assertTrue(snapshot.call_args.kwargs["local_files_only"])
+            self.deploy.assert_called_once()
+            self.assertFalse(start.has_access(state/"keys","org/checkpoint"))
 
     def test_first_confirmation_then_offline_restart(self) -> None:
         """Verify confirmation downloads once and a later start reuses local files.

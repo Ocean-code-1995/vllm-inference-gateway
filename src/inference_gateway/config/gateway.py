@@ -69,6 +69,10 @@ class AdmissionLimits(NumericPolicy):
     requests_per_minute: PositiveInt
     concurrent_chats: PositiveInt
     body_bytes: PositiveInt
+    max_active_generations: PositiveInt
+    max_active_token_counts: PositiveInt
+    default_output_tokens: PositiveInt
+    max_output_tokens: PositiveInt
 
 
 class GatewayPolicy(OperationalSettings):
@@ -91,7 +95,13 @@ LEGACY_POLICY = GatewayPolicy(
         probe_interval=5,
     ),
     admission=AdmissionLimits(
-        requests_per_minute=60, concurrent_chats=2, body_bytes=8 * 1024**2
+        requests_per_minute=60,
+        concurrent_chats=2,
+        body_bytes=8 * 1024**2,
+        max_active_generations=4,
+        max_active_token_counts=2,
+        default_output_tokens=512,
+        max_output_tokens=2048,
     ),
 )
 
