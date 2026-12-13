@@ -1,15 +1,18 @@
 """Authenticate and bound requests before FastAPI reads or parses their bodies."""
 
 import math
+import sqlite3
 import time
 from collections import deque
 from pathlib import Path
 
 import anyio
+from starlette.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import authenticate
+from .usage import settle
 from .errors import failure
 from .request_diagnostics import RequestDiagnostics
 from ..config.gateway import AdmissionLimits, GatewayTimeouts
@@ -42,6 +45,7 @@ class Admission:
         self.starts: dict[str, deque[float]] = {}
         self.active: dict[str, int] = {}
         self.sweep = 0.0
+        self.generating = 0
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Authenticate, reserve admission and release it on every exit path.
@@ -65,14 +69,46 @@ class Admission:
             await self.app(scope, receive, send)
             return
         credentials = Headers(scope=scope).getlist("authorization")
-        key = authenticate(self.keys, credentials[0]) if len(credentials) == 1 else None
-        if key is None:
+        try:
+            identity = (
+                await anyio.to_thread.run_sync(authenticate, self.keys, credentials[0])
+                if len(credentials) == 1
+                else None
+            )
+        except (sqlite3.Error, ValueError, OSError):
+            await failure(
+                503, "Access policy unavailable.", rid, reason="access_unavailable"
+            )(scope, receive, send)
+            return
+        key = identity.key_id if identity else None
+        if identity is None or key is None:
             await failure(
                 401,
                 "Supply a valid gateway bearer key in the Authorization header.",
                 rid,
             )(scope, receive, send)
             return
+        path = scope["path"]
+        action = {
+            ("GET", "/v1/models"): "models:read",
+            ("POST", "/v1/chat/completions"): "inference:generate",
+            ("POST", "/gateway/v1/token-count"): "inference:tokenize",
+        }.get((scope["method"], path))
+        if (
+            scope["method"] == "GET"
+            and path.startswith("/gateway/v1/models/")
+            and path.endswith("/capabilities")
+        ):
+            action = "models:read"
+        hidden = diagnostics.model not in identity.models
+        if action not in identity.scopes or (hidden and path != "/v1/models"):
+            diagnostics.reason = "permission_denied"
+            await failure(403, "Access denied.", rid, reason=diagnostics.reason)(
+                scope, receive, send
+            )
+            return
+        scope["state"]["identity"] = identity
+        account = "account:" + identity.policy.account
         now = time.monotonic()
         if now >= self.sweep:
             self.starts = {
@@ -106,17 +142,72 @@ class Admission:
                 reason=diagnostics.reason,
             )(scope, receive, send)
             return
+        if identity.policy.rpm:
+            shared = self.starts.setdefault(account, deque())
+            while shared and shared[0] <= now - 60:
+                shared.popleft()
+            if len(shared) >= identity.policy.rpm:
+                await failure(
+                    429,
+                    "Account rate limit reached.",
+                    rid,
+                    reason="rate_limit",
+                    retry_after=max(1, math.ceil(60 - (now - shared[0]))),
+                )(scope, receive, send)
+                return
+        if (
+            chat
+            and identity.policy.concurrent
+            and self.active.get(account, 0) >= identity.policy.concurrent
+        ):
+            await failure(
+                429,
+                "Account concurrency limit reached.",
+                rid,
+                reason="concurrency_limit",
+            )(scope, receive, send)
+            return
+        generating = action == "inference:generate"
+        if generating and self.generating >= self.limits.max_active_generations:
+            await failure(
+                503, "Generation capacity exhausted.", rid, reason="capacity_limit"
+            )(scope, receive, send)
+            return
         starts.append(now)
+        if identity.policy.rpm:
+            shared.append(now)
+        if hidden:
+            await JSONResponse({"object": "list", "data": []})(scope, receive, send)
+            return
         if not chat:
             await self.app(scope, receive, send)
             return
+        if generating:
+            self.generating += 1
+        self.active[account] = self.active.get(account, 0) + 1
         self.active[key] = self.active.get(key, 0) + 1
         try:
             await self.chat(scope, receive, send, rid)
         finally:
+            if generating:
+                self.generating -= 1
+            self.active[account] -= 1
+            if not self.active[account]:
+                del self.active[account]
             self.active[key] -= 1
             if not self.active[key]:
                 del self.active[key]
+            if scope["state"].get("reserved"):
+                with anyio.CancelScope(shield=True):
+                    try:
+                        await anyio.to_thread.run_sync(
+                            settle,
+                            self.keys.parent / "usage",
+                            diagnostics,
+                            scope["state"].get("no_generation", False),
+                        )
+                    except (sqlite3.Error, OSError):
+                        diagnostics.reason = "settlement_pending"
 
     async def chat(self, scope: Scope, receive: Receive, send: Send, rid: str) -> None:
         """Cap the raw body and cancel upstream work on transport disconnect.

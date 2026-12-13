@@ -25,7 +25,20 @@ async def models(request: Request) -> Response:
     try:
         cards = await engine.models()
         if cards:
-            return JSONResponse({"object": "list", "data": cards})
+            return JSONResponse(
+                {
+                    "object": "list",
+                    "data": [
+                        {
+                            k: v
+                            for k, v in card.items()
+                            if k
+                            in {"id", "object", "created", "owned_by", "max_model_len"}
+                        }
+                        for card in cards
+                    ],
+                }
+            )
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         diagnostics.reason = upstream_reason(exc)
     return failure(

@@ -13,3 +13,7 @@ admission:
   requests_per_minute: 60
   concurrent_chats: 2
   body_bytes: 8388608
+  max_active_generations: 4
+  max_active_token_counts: 2
+  default_output_tokens: 512
+  max_output_tokens: 2048

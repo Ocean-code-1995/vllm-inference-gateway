@@ -206,6 +206,14 @@ class ConfigurationTests(unittest.TestCase):
         self.assertNotEqual(updated, original)
         legacy = self.root / "legacy.json"
         data = json.loads(original.read_text())
+        data.pop("policy_version")
+        previous = self.root / "previous.json"
+        old = data["policy"]["admission"]
+        data["policy"]["admission"] = {
+            k: old[k] for k in ("requests_per_minute", "concurrent_chats", "body_bytes")
+        }
+        data["policy"]["timeouts"]["read"] = 72
+        previous.write_text(json.dumps(data))
         data.pop("policy")
         legacy.write_text(json.dumps(data))
         secret = self.root / "upstream.key"
@@ -216,7 +224,7 @@ class ConfigurationTests(unittest.TestCase):
             GATEWAY_UPSTREAM_KEY_FILE=str(secret),
             GATEWAY_TIMEOUTS__READ="99",
         )
-        for path, expected in [(legacy, 90), (updated, 123)]:
+        for path, expected in [(legacy, 90), (previous, 72), (updated, 123)]:
             os.environ["GATEWAY_CONFIG"] = str(path)
             with patch("inference_gateway.api.app.create_app") as create:
                 from_environment()

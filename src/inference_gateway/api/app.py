@@ -14,12 +14,16 @@ from starlette.exceptions import HTTPException
 
 from ..profiles.models import ModelServingProfile, parse_profile
 from .admission import Admission
-from .auth import require_keys
+from ..access_store import check_store
 from ..observability.events import configure_events
 from .errors import RequestIdMiddleware, invalid, routing_error
 from .routes import chat, health, models
 from ..config.gateway import (
-    LEGACY_POLICY, AdmissionLimits, GatewayPolicy, GatewaySettings, GatewayTimeouts,
+    LEGACY_POLICY,
+    AdmissionLimits,
+    GatewayPolicy,
+    GatewaySettings,
+    GatewayTimeouts,
 )
 from .upstream import Engine
 
@@ -53,10 +57,10 @@ def create_app(
         Args:
             app: Application entering service.
         Yields:
-            Control to the request loop after credential validation.
+            Control to the request loop after access-store validation.
         """
         async with client:
-            require_keys(keys)
+            check_store(keys)
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(engine.monitor)
                 try:
@@ -74,11 +78,16 @@ def create_app(
     app.add_middleware(Admission, keys=keys, limits=limits, timeouts=timeouts)
 
     # Starlette runs the last middleware added first, including on admission failures.
-    app.add_middleware(RequestIdMiddleware, target=engine.target, model=profile.served_model_name)
+    app.add_middleware(
+        RequestIdMiddleware, target=engine.target, model=profile.served_model_name
+    )
     app.exception_handler(RequestValidationError)(invalid)
     app.exception_handler(HTTPException)(routing_error)
 
     app.state.engine = engine
+    app.state.limits = limits
+    app.state.counts = anyio.CapacityLimiter(limits.max_active_token_counts)
+    app.state.usage = keys.parent / "usage"
     app.include_router(health.router)
     app.include_router(models.router)
     app.include_router(chat.router)
@@ -96,11 +105,26 @@ def from_environment() -> FastAPI:
     """
     settings = GatewaySettings()
     deployment = json.loads(settings.deployment_config.read_text())
-    policy = (
-        GatewayPolicy.model_validate(deployment["policy"])
-        if "policy" in deployment
-        else LEGACY_POLICY
-    )
+    if "policy_version" in deployment and deployment["policy_version"] != 2:
+        raise ValueError("Unsupported gateway policy version")
+    raw = deployment.get("policy")
+    if "policy" not in deployment and "policy_version" not in deployment:
+        policy = LEGACY_POLICY
+    else:
+        if not isinstance(raw, dict) or not isinstance(raw.get("admission"), dict):
+            raise ValueError("Invalid snapshot policy")
+        if "policy_version" not in deployment:
+            if set(raw["admission"]) != {
+                "requests_per_minute",
+                "concurrent_chats",
+                "body_bytes",
+            }:
+                raise ValueError("Invalid unversioned policy")
+            raw["admission"] = {
+                **LEGACY_POLICY.admission.model_dump(),
+                **raw["admission"],
+            }
+        policy = GatewayPolicy.model_validate(raw)
     profile = parse_profile(deployment["profile"], deployment["target"])
     secret = settings.upstream_key_file.read_text().strip()
     if not secret:

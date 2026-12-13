@@ -1,6 +1,8 @@
 """JSON and incremental SSE chat completions."""
 
+import sqlite3
 import logging
+from ..usage import reserve
 import json
 
 import anyio
@@ -68,10 +70,54 @@ async def token_count(payload: ChatCompletionRequest, request: Request) -> Respo
     """
     engine: Engine = request.app.state.engine
     details: RequestDiagnostics = request.state.diagnostics
-    rid = details.request_id
     error = await validate_input(payload, engine, details)
     if error is not None:
         return error
+    value = await count_prompt(payload, request)
+    return JSONResponse({"prompt_tokens": value}) if isinstance(value, int) else value
+
+
+async def count_prompt(
+    payload: ChatCompletionRequest, request: Request
+) -> int | Response:
+    """Bound internal and explicit template counting independently of generation.
+
+    Args:
+        payload: Validated model conversation.
+        request: Gateway request holding deployment state.
+    Returns:
+        Prompt length in tokens or an HTTP error.
+    """
+    counts = request.app.state.counts
+    try:
+        counts.acquire_nowait()
+    except anyio.WouldBlock:
+        return failure(
+            503,
+            "Token counting capacity exhausted.",
+            request.state.request_id,
+            reason="count_capacity",
+        )
+    try:
+        return await engine_count(payload, request)
+    finally:
+        counts.release()
+
+
+async def engine_count(
+    payload: ChatCompletionRequest, request: Request
+) -> int | Response:
+    """Query the private tokenizer with the generation template.
+
+    Args:
+        payload: Validated conversation.
+        request: Authenticated gateway request.
+    Returns:
+        Nonnegative count or a safe error response.
+    """
+    engine = request.app.state.engine
+    details = request.state.diagnostics
+    rid = details.request_id
     body = payload.model_dump(
         include={"model", "messages", "chat_template_kwargs"}, exclude_none=True
     )
@@ -79,10 +125,14 @@ async def token_count(payload: ChatCompletionRequest, request: Request) -> Respo
         result = await engine.client.post(
             "/tokenize", json=body, headers={"x-request-id": rid}
         )
+        if result.status_code == 429:
+            return failure(
+                429, "Tokenizer busy. Retry with backoff.", rid, reason="upstream_busy"
+            )
         result.raise_for_status()
         count = result.json()["count"]
         if type(count) is int and count >= 0:
-            return JSONResponse({"prompt_tokens": count})
+            return count
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         details.reason = upstream_reason(exc)
     if details.reason is None:
@@ -112,6 +162,36 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
     error = await validate_input(payload, engine, details)
     if error is not None:
         return error
+    limits = request.app.state.limits
+    identity = request.state.identity
+    if payload.max_tokens and payload.max_tokens > limits.max_output_tokens:
+        return failure(
+            400, "Output limit exceeds deployment maximum.", rid, reason="output_limit"
+        )
+    prompt = await count_prompt(payload, request)
+    if isinstance(prompt, Response):
+        return prompt
+    remaining = engine.profile.max_model_len - prompt
+    ceiling = payload.max_tokens or min(
+        remaining, limits.default_output_tokens, limits.max_output_tokens
+    )
+    if ceiling <= 0 or ceiling > remaining:
+        return failure(
+            400, "Insufficient context for this request.", rid, reason="context_limit"
+        )
+    payload = payload.model_copy(update={"max_tokens": ceiling})
+    try:
+        if not await run_in_threadpool(
+            reserve, request.app.state.usage, identity, rid, prompt, ceiling
+        ):
+            return failure(
+                429, "Account token budget exhausted.", rid, reason="token_budget"
+            )
+        request.state.reserved = True
+    except (OSError, sqlite3.Error):
+        return failure(
+            503, "Usage accounting unavailable.", rid, reason="usage_unavailable"
+        )
     details.stream = payload.stream
     emit(
         "chat_started",
@@ -121,15 +201,25 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
         model=details.model,
         stream=details.stream,
     )
+    outgoing_body = payload.model_dump(exclude_none=True, exclude_unset=True)
+    hide_usage = payload.stream and not (
+        payload.stream_options and payload.stream_options.include_usage
+    )
+    if hide_usage:
+        outgoing_body["stream_options"] = {"include_usage": True}
     outgoing = client.build_request(
         "POST",
         "/v1/chat/completions",
         headers={"x-request-id": rid},
-        json=payload.model_dump(exclude_none=True, exclude_unset=True),
+        json=outgoing_body,
     )
     try:
         response = await client.send(outgoing, stream=True)
     except httpx.HTTPError as exc:
+        if isinstance(
+            exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+        ):
+            request.state.no_generation = True
         details.reason = upstream_reason(exc)
         return failure(
             503,
@@ -143,7 +233,7 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
         and response.headers.get("content-type", "").split(";")[0]
         == "text/event-stream"
     ):
-        return UpstreamStream(response, StreamStats(details))
+        return UpstreamStream(response, StreamStats(details), hide_usage)
     try:
         if response.is_success and not payload.stream:
             raw = await response.aread()
@@ -166,6 +256,8 @@ async def chat(payload: ChatCompletionRequest, request: Request) -> Response:
             if not response.is_success
             else "invalid_upstream_response"
         )
+        if response.status_code in {400, 413, 429}:
+            request.state.no_generation = True
         if response.status_code == 429:
             details.reason = "upstream_busy"
             return failure(

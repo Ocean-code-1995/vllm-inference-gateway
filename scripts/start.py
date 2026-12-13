@@ -1,11 +1,13 @@
 """Start the selected local inference runtime."""
 
-from contextlib import ExitStack
 import argparse
 import fcntl
+import hashlib
 import json
+import os
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 import yaml
@@ -13,10 +15,12 @@ from huggingface_hub import constants
 from profile_editor import choose
 from serving import deploy
 
-from inference_gateway.api.auth import require_keys
+from inference_gateway.access_store import check_store
+from inference_gateway.api.auth import has_access
+from inference_gateway.api.usage import ledger
+from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
 from inference_gateway.config.launcher import LauncherSettings
 from inference_gateway.config.loader import load_settings
-from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
 from inference_gateway.persistence import save_yaml, write_atomic
 from inference_gateway.profiles.loader import read_profile
 from inference_gateway.profiles.models import ModelServingProfile, parse_profile
@@ -26,20 +30,34 @@ ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".gateway"
 
 
-def start(args: LauncherSettings) -> None:
+def start(args: LauncherSettings, expected_digest: str | None = None) -> None:
     """Coordinate profile selection, model retrieval and service readiness.
 
     Args:
         args: Validated host configuration and gateway policy.
+        expected_digest: Optional approved profile hash from the operator console.
 
     Returns:
         None on a successful launch or interactive cancellation.
     """
+    offline = os.environ.get("GATEWAY_OFFLINE") == "1"
+    if offline and (
+        os.environ.get("HF_HUB_OFFLINE") != "1" or not args.non_interactive
+    ):
+        raise ValueError(
+            "Offline installations require HF_HUB_OFFLINE=1 and non-interactive startup."
+        )
     runtime = select_runtime(args, ROOT)
     target = runtime.name
     directory = ROOT / "model-profiles" / target
     profile: ModelServingProfile | None = None
     path, settings = read_profile(directory, args.profile)
+    if (
+        expected_digest
+        and hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+        != expected_digest
+    ):
+        raise ValueError("Profile changed since approval.")
     edited = False
     if settings.get("model") is None:
         message = f"No model is configured for this target yet. Configure with make start TARGET={target}."
@@ -62,7 +80,10 @@ def start(args: LauncherSettings) -> None:
             manifest = (
                 STATE / "snapshots" / profile.model / (profile.revision + ".json")
             )
-            status, files = preview(profile, cache, manifest)
+            if offline:
+                status, files = "Offline snapshot required", None
+            else:
+                status, files = preview(profile, cache, manifest)
         except (ValueError, OSError) as exc:
             if args.non_interactive:
                 raise ValueError(f"{path}: {exc}") from exc
@@ -111,7 +132,8 @@ def start(args: LauncherSettings) -> None:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise RuntimeError("Another gateway startup is in progress.") from exc
-            require_keys(STATE / "keys")
+            check_store(STATE / "keys", initialize=True)
+            ledger(STATE / "usage").close()
             runtime.preflight(cache, args.timeout)
             if edited:
                 save_yaml(directory / "local.yaml", settings)
@@ -120,7 +142,11 @@ def start(args: LauncherSettings) -> None:
             except (OSError, ValueError):
                 model_dir = None
             if model_dir is None:
-                model_dir = Path(snapshot(profile, cache))
+                model_dir = Path(
+                    snapshot(profile, cache, local_files_only=True)
+                    if offline
+                    else snapshot(profile, cache)
+                )
                 if not (model_dir / "config.json").is_file() or not any(
                     model_dir.glob("*.safetensors")
                 ):
@@ -130,11 +156,25 @@ def start(args: LauncherSettings) -> None:
                 if files:
                     write_atomic(manifest, json.dumps(files).encode())
             follower = deploy(
-                runtime, profile, cache, model_dir, args.timeout, STATE,
+                runtime,
+                profile,
+                cache,
+                model_dir,
+                args.timeout,
+                STATE,
                 log_session=None if args.non_interactive else session,
             )
+        if not has_access(STATE / "keys", profile.served_model_name):
+            print(
+                f"Model ready. No generation key grants {profile.served_model_name}. "
+                "Open API Keys to provision access. No restart needed.",
+                flush=True,
+            )
         if follower is not None and not args.non_interactive:
-            print("Following live logs. Press Ctrl-C to leave the logs and keep the model running.", flush=True)
+            print(
+                "Following live logs. Press Ctrl-C to leave the logs and keep the model running.",
+                flush=True,
+            )
             try:
                 if follower.wait():
                     raise RuntimeError("The live log viewer exited with an error.")
@@ -159,12 +199,17 @@ def main() -> int:
     parser.add_argument(
         "--timeout", type=int, help="Serving readiness deadline in seconds"
     )
+    parser.add_argument("--expected-digest")
     flags = parser.parse_args()
+    expected_digest = vars(flags).pop("expected_digest")
     try:
         args = load_settings(ROOT, **vars(flags))
         if not args.non_interactive and not sys.stdin.isatty():
             parser.error("Use --non-interactive when stdin is not a terminal.")
-        start(args)
+        if expected_digest:
+            start(args, expected_digest)
+        else:
+            start(args)
     except (KeyboardInterrupt, EOFError):
         print("Startup interrupted.", file=sys.stderr)
         return 130

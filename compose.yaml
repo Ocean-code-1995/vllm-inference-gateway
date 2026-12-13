@@ -45,6 +45,7 @@ services:
       GATEWAY_KEYS: /run/gateway/keys
     volumes:
       - ${GATEWAY_CONFIG:-./.gateway}:/run/gateway/profile.json:ro
+      - ${GATEWAY_STATE:-./.gateway}/usage:/run/gateway/usage:rw
       - ${GATEWAY_STATE:-./.gateway}/keys:/run/gateway/keys:ro
       - ${GATEWAY_STATE:-./.gateway}/upstream.key:/run/gateway/upstream.key:ro
 

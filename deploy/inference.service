@@ -1,0 +1,18 @@
+[Unit]
+Description=Start the approved local inference deployment
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=inference-gateway
+WorkingDirectory=/opt/inference/current
+EnvironmentFile=/etc/inference/launcher.env
+Environment=HF_HUB_OFFLINE=1 GATEWAY_OFFLINE=1 PROFILE=site HF_HUB_CACHE=/opt/inference/current/hub
+ExecStart=/opt/inference/current/.venv/bin/python scripts/start.py --target nvidia --non-interactive
+TimeoutStartSec=3600
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

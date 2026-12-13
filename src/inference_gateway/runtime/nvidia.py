@@ -57,6 +57,7 @@ class NvidiaDockerRuntime:
             self.compose
             + [
                 "run",
+                *(["--pull","never"] if os.environ.get("GATEWAY_OFFLINE")=="1" else []),
                 "--rm",
                 "--no-deps",
                 "--entrypoint",
@@ -103,8 +104,10 @@ class NvidiaDockerRuntime:
         env["VLLM_API_KEY"] = (
             upstream_secret(self.root / ".gateway").read_text().strip()
         )
+        offline = os.environ.get("GATEWAY_OFFLINE") == "1"
+        build = ["--no-build", "--pull", "never"] if offline else ["--build"]
         run(
-            self.compose + ["up", "-d", "--build", "gateway"],
+            self.compose + ["up", "-d", *build, "gateway"],
             env=env,
             timeout=self.build_timeout,
         )

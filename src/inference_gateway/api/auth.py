@@ -1,84 +1,74 @@
-"""Issue opaque client keys and authenticate against revocable disk verifiers."""
+"""Read-only bearer authentication and model grant checks for inference."""
 
 import hashlib
 import hmac
 import re
-import secrets
+import time
 from pathlib import Path
 
-from ..persistence import write_atomic
+from ..access_store import database
+from ..grants import Account, Identity, Key, ScopeName
 
-ID = re.compile(r"[0-9a-f]{24}")
 TOKEN = re.compile(r"gw_([0-9a-f]{24})\.[A-Za-z0-9_-]{43}")
 
 
-def issue(directory: Path) -> str:
-    """Issue a client credential.
+def authenticate(directory: Path, header: str) -> Identity | None:
+    """Verify a bearer key and intersect its grants with the live account.
 
     Args:
-        directory: Private verifier directory.
+        directory: Mounted credential directory.
+        header: Sole Authorization field.
     Returns:
-        The bearer key, exposed only at issuance.
-    """
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    identifier = secrets.token_hex(12)
-    token = f"gw_{identifier}.{secrets.token_urlsafe(32)}"
-    write_atomic(
-        directory / identifier, hashlib.sha256(token.encode()).hexdigest().encode()
-    )
-    return token
-
-
-def revoke(directory: Path, identifier: str) -> None:
-    """Remove a client's verifier.
-
-    Args:
-        directory: Verifier directory.
-        identifier: Public key ID from issuance.
-    Returns:
-        None after revocation.
-    """
-    if not ID.fullmatch(identifier):
-        raise ValueError("Invalid key ID.")
-    (directory / identifier).unlink()
-
-
-def authenticate(directory: Path, header: str) -> str | None:
-    """Verify one bearer credential without caching revocation state.
-
-    Args:
-        directory: Verifier directory.
-        header: HTTP Authorization value.
-    Returns:
-        The public key ID on success.
+        Current identity or None for an invalid credential. Store errors propagate.
     """
     scheme, _, token = header.partition(" ")
     match = TOKEN.fullmatch(token)
-    if scheme.lower() != "bearer" or match is None:
+    if scheme.lower() != "bearer" or not match:
         return None
-    identifier = match[1]
-    try:
-        verifier = (directory / identifier).read_bytes()
-    except OSError:
+    with database(directory) as db:
+        row = db.execute(
+            """SELECT verifier,metadata,policy FROM credentials c JOIN accounts a ON c.account=a.id
+        WHERE c.id=? AND revoked IS NULL AND expires>? AND disabled=0""",
+            (match[1], int(time.time())),
+        ).fetchone()
+    if not row or not hmac.compare_digest(
+        hashlib.sha256(token.encode()).hexdigest(), row["verifier"]
+    ):
         return None
-    digest = hashlib.sha256(token.encode()).hexdigest().encode()
-    return identifier if hmac.compare_digest(digest, verifier) else None
+    account = Account.model_validate_json(row["policy"])
+    key = Key.model_validate_json(row["metadata"])
+    scopes = account.scopes & key.scopes
+    models = account.models & key.models
+    if not scopes or not models:
+        return None
+    return Identity(key_id=match[1], policy=account, scopes=scopes, models=models)
 
 
-def require_keys(directory: Path) -> None:
-    """Check that the deployment has at least one usable verifier.
+def has_access(
+    directory: Path, model: str, scope: ScopeName = "inference:generate"
+) -> bool:
+    """Find a credential with matching effective grants without exposing its secret.
 
     Args:
-        directory: Verifier directory.
+        directory: Initialized access directory.
+        model: Public name of the deployment.
+        scope: Required operation.
     Returns:
-        None when an operator has configured access.
+        True if an active key and its account both grant this action and model.
     """
-    if directory.is_dir():
-        for path in directory.iterdir():
-            if ID.fullmatch(path.name) and re.fullmatch(
-                b"[0-9a-f]{64}", path.read_bytes()
+    with database(directory) as db:
+        for row in db.execute(
+            """SELECT metadata,policy,verifier FROM credentials JOIN accounts
+            ON credentials.account=accounts.id
+            WHERE revoked IS NULL AND expires>? AND disabled=0""",
+            (int(time.time()),),
+        ):
+            key = Key.model_validate_json(row["metadata"])
+            account = Account.model_validate_json(row["policy"])
+            if (
+                model in key.models & account.models
+                and scope in key.scopes & account.scopes
+                and re.fullmatch("[0-9a-f]{64}", row["verifier"])
             ):
-                return
-    raise ValueError(
-        "Issue a client key with make key-issue before starting inference."
-    )
+                return True
+    return False
