@@ -1,0 +1,103 @@
+.admin.recipient {
+  max-width: 650px;
+  padding: 0 16px 36px;
+  margin: clamp(24px, 8vh, 86px) auto;
+}
+.recipient header {
+  justify-content: center;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.recipient svg {
+  vertical-align: middle;
+  color: var(--accent);
+}
+.recipient article,
+.pending {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(16px, 4vw, 36px);
+  background: var(--surface);
+  box-shadow: 0 12px 40px #18285009;
+}
+.recipient h1 {
+  font-size: clamp(24px, 4vw, 30px);
+  margin-top: 8px;
+}
+.recipient dl {
+  margin: 24px 0;
+}
+.recipient dl div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 11px 0;
+  font-size: 14px;
+}
+.recipient dt {
+  color: var(--muted);
+}
+.recipient dd {
+  margin: 0;
+  font-weight: 600;
+}
+.recipient .primary {
+  width: 100%;
+  padding: 13px;
+  font-size: 16px;
+}
+.connection,
+.history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 14px;
+  margin: 16px 0;
+}
+.copyline,
+.countdown {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+.copyline button {
+  flex-shrink: 0;
+}
+.copyline code {
+  min-width: 0;
+}
+.connection pre {
+  font: 13px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  background: var(--bubble);
+  border-radius: 10px;
+  margin: 0;
+}
+.connection .presets {
+  gap: 4px;
+}
+.connection .presets button {
+  padding: 6px 9px;
+}
+.connection [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.countdown {
+  font-size: 14px;
+  color: var(--accent);
+  position: sticky;
+  top: 0;
+  padding: 10px 0;
+  background: var(--surface);
+}
+.pending {
+  padding: 16px;
+  margin: 12px 0;
+  font-size: 14px;
+}

@@ -1,0 +1,243 @@
+.operator nav,
+.admin header,
+.admin footer,
+.admin .tools,
+.account,
+.presets,
+.limits {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.operator nav {
+  height: 52px;
+  padding: 0 4vw;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.operator nav > :last-child {
+  margin-left: auto;
+}
+.operator a {
+  color: var(--text);
+  text-decoration: none;
+  padding: 6px;
+}
+.operator a[aria-current],
+.operator .access a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.operator .start {
+  min-height: calc(100dvh - 52px);
+}
+.operator .shell {
+  height: calc(100dvh - 52px);
+}
+.admin {
+  max-width: 980px;
+  margin: 6vh auto;
+  padding: 0 5vw 64px;
+  overflow-wrap: anywhere;
+}
+.admin h1,
+.admin h2 {
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+.admin p,
+.admin small,
+.access small {
+  color: var(--muted);
+}
+.admin header {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.admin button,
+.admin input,
+.admin select {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font: inherit;
+  color: inherit;
+  font-size: 14px;
+  border-radius: 9px;
+  padding: 9px 13px;
+}
+.admin button:hover {
+  border-color: var(--accent);
+}
+.admin button.primary {
+  background: var(--accent);
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+.admin details {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 15px 20px;
+  margin: 10px 0;
+}
+.admin summary {
+  cursor: pointer;
+  font-size: 15px;
+}
+.admin summary svg {
+  vertical-align: middle;
+  margin: 0 8px;
+}
+.admin summary span {
+  float: right;
+  color: var(--muted);
+  font-size: 13px;
+  background: var(--bubble);
+  border-radius: 8px;
+  padding: 2px 6px;
+}
+.admin .tools {
+  margin: 32px 0 16px;
+}
+.tools input,
+.limits label {
+  flex: 1;
+  min-width: 110px;
+}
+.admin details button,
+.account {
+  margin: 12px 6px 0 0;
+}
+.admin form,
+.admin form > label,
+.limits label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.admin form {
+  gap: 16px;
+}
+.admin input:not([type="checkbox"]),
+.admin select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.model-refresh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+.deployment-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  min-width: 0;
+}
+.deployment-picker label {
+  grid-column: 1 / -1;
+}
+.admin .tools select {
+  width: auto;
+}
+.admin fieldset {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.admin fieldset label,
+.admin code {
+  font: 13px var(--mono);
+}
+.admin input[type="checkbox"] {
+  accent-color: var(--accent);
+  margin-right: 8px;
+}
+.admin dialog,
+.signin {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 24px;
+  width: min(480px, 94vw);
+  margin: auto;
+}
+.admin dialog::backdrop {
+  background: #12162577;
+}
+.admin footer {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.admin [role="alert"] {
+  color: light-dark(#a22630, #ff969b);
+}
+.admin dialog header button {
+  border: 0;
+  background: transparent;
+}
+@media (max-width: 540px) {
+  .admin summary span {
+    display: block;
+    float: none;
+    width: fit-content;
+    margin-top: 6px;
+  }
+  .admin dialog {
+    padding: 16px;
+  }
+  .admin form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.operator nav {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 16px;
+}
+.operations article {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 20px;
+  border-radius: 14px;
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.operations article strong {
+  font-size: 20px;
+}
+.operations h2 {
+  font-size: 18px;
+  margin-top: 28px;
+}
+.operations pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.table-scroll {
+  overflow: auto;
+}
+.operations table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.operations td,
+.operations th {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}

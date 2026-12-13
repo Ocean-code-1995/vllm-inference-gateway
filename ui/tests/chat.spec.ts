@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 async function login(page: Page, key = "demo") {
   await page.goto("/console/");
-  await page.getByLabel("Gateway key").fill(key);
+  await page.getByLabel("API key").fill(key);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByText("org/test", { exact: true })).toBeVisible();
 }
@@ -29,7 +29,7 @@ test("example fills the draft, capacity warning preserves it, refresh clears the
   await expect(page.getByRole("status")).toContainText("Count unavailable");
   await expect(page.locator("input[type=file]")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByLabel("Gateway key")).toHaveValue("");
+  await expect(page.getByLabel("API key")).toHaveValue("");
   await expect(draft).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: /Remember a detail/ }),
@@ -78,7 +78,7 @@ test("show authentication, rate and interrupted-stream errors; allow a verified 
   page,
 }) => {
   await page.goto("/console/");
-  await page.getByLabel("Gateway key").fill("wrong");
+  await page.getByLabel("API key").fill("wrong");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("401");
   await login(page, "vision");
@@ -107,4 +107,108 @@ test("completed replies show final runtime usage and end-to-end speed for their 
   await expect(footers.last()).toContainText("Output usage unavailable");
   await expect(footers.last()).not.toContainText("tokens/s");
   await expect(footers.first()).toContainText("17 output tokens");
+});
+
+test("Chat distinguishes discovery failures and retries with the same key", async ({
+  page,
+}) => {
+  await page.goto("/console/");
+  await expect(page.getByRole("link", { name: /manage API keys/ })).toHaveCount(
+    0,
+  );
+  const input = page.getByLabel("API key");
+  await input.fill("demo");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  for (const [status, json, hint] of [
+    [200, { data: [] }, "exact public model name"],
+    [200, { data: {} }, "Invalid model list"],
+    [403, { error: { message: "Access denied." } }, "models:read"],
+    [
+      503,
+      { error: { message: "Gateway unavailable." } },
+      "make start TARGET=apple",
+    ],
+    [
+      503,
+      {
+        error: { message: "Model unavailable. Check /readyz before retrying." },
+      },
+      "model is not ready",
+    ],
+    [
+      503,
+      { error: { message: "Access policy unavailable." } },
+      "Access policy unavailable",
+    ],
+  ] as const) {
+    await page.route(
+      "**/v1/models",
+      (route) =>
+        route.fulfill({
+          status,
+          json,
+          headers: { "x-request-id": "example-id" },
+        }),
+      { times: 1 },
+    );
+    await connect.click();
+    await expect(page.getByRole("alert")).toContainText(hint);
+    if (status !== 200)
+      await expect(page.getByRole("alert")).toContainText("example-id");
+    await expect(input).toHaveValue("demo");
+  }
+  await page.route("**/v1/models", (route) => route.abort(), { times: 1 });
+  await connect.click();
+  await expect(page.getByRole("alert")).toContainText("Connection failed");
+  await connect.click();
+  await expect(page.getByText("org/test", { exact: true })).toBeVisible();
+});
+
+test("model changes explain how to reconnect during discovery, counting and generation", async ({
+  page,
+}) => {
+  const unknown = {
+    error: { reason: "unknown_model", message: "Unknown model." },
+  };
+  await page.goto("/console/");
+  await page.getByLabel("API key").fill("demo");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+  await page.route(
+    "**/capabilities",
+    (route) => route.fulfill({ status: 404, json: unknown }),
+    { times: 1 },
+  );
+  await connect.click();
+  await expect(page.getByRole("alert")).toContainText("Choose Connect again");
+  await page.route(
+    "**/capabilities",
+    (route) => route.fulfill({ json: { model: "other", inputs: ["text"] } }),
+    { times: 1 },
+  );
+  await connect.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "settings for a different model",
+  );
+  await connect.click();
+  await page.route(
+    "**/token-count",
+    (route) => route.fulfill({ status: 400, json: unknown }),
+    { times: 1 },
+  );
+  const draft = page.getByRole("textbox", { name: "Message", exact: true });
+  await draft.fill("Keep this draft");
+  await expect(page.getByRole("status")).toContainText(
+    "disconnect and reconnect",
+  );
+  await expect(draft).toHaveValue("Keep this draft");
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await page.route(
+    "**/chat/completions",
+    (route) => route.fulfill({ status: 400, json: unknown }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Disconnect clears this chat",
+  );
 });
