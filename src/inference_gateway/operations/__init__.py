@@ -1,1 +1,1 @@
-"""Deployment controls and offline recovery."""
+"""Model startup, streaming verification, deployment controls and offline recovery."""

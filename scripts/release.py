@@ -65,6 +65,7 @@ def stage(root: Path, version: str) -> None:
         "Dockerfile.gateway",
         ".dockerignore",
         "Makefile",
+        "make/README.md",
         "config/gateway.yaml",
         "deploy/console.service",
         "deploy/inference.service",
@@ -75,6 +76,7 @@ def stage(root: Path, version: str) -> None:
         (root / name).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT / name, root / name)
     for tree, pattern in (
+        ("make", "*.mk"),
         ("src", "*.py"),
         ("scripts", "*.py"),
         ("ui/dist", "*"),

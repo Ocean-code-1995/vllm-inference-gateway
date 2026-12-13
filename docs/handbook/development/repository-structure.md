@@ -10,8 +10,8 @@ Follow a request through the [Python package guides](../../../src/inference_gate
 | `src/inference_gateway/api/collection/` | The recipient application serves the standalone handover page, identity callback, preview and claim under `/collect`. It can use a separate hostname on the same HTTPS listener. |
 | `src/inference_gateway/access/` | Shared policy checks, account and credential operations, invitations, audit storage and token accounting are independent of HTTP. |
 | `src/inference_gateway/identity/` | Site identity provider settings, claim validation, local operator identity and session records. Each HTTP interface owns its cookies and callbacks. |
-| `src/inference_gateway/cli/` | The installed `gateway` command starts the console and calls access and recovery operations directly. |
-| `src/inference_gateway/operations/` | Approved profile launches and offline backup and recovery. |
+| `src/inference_gateway/cli/` | The [operator CLI](../../../src/inference_gateway/cli/README.md) registers serving, credentials and administration commands. |
+| `src/inference_gateway/operations/` | Model startup, readiness, smoke checks, approved profile launches and offline backup and recovery. |
 | `config/gateway.yaml` and `.env.example` | Shared gateway policy and optional machine-specific overrides. |
 | `src/inference_gateway/config/` | The launcher resolves flags, environment, local files and YAML before model lookup. Both runtimes publish the validated policy in the gateway snapshot. |
 | `src/inference_gateway/observability/` | The gateway writes structured records through `events.py`. The launcher uses `terminal.py` to display those records with optional color. |
@@ -20,8 +20,9 @@ Follow a request through the [Python package guides](../../../src/inference_gate
 | `src/inference_gateway/runtime/` | One lifecycle contract lets the launcher start either a launchd service or an NVIDIA Compose deployment. |
 | `src/inference_gateway/runtime/checkpoints.py` and `persistence.py` | Both runtimes share checkpoint preparation and atomic file writes. |
 | `ui/` | The React console owns Chat, navigation and browser tests. `CredentialEditor.tsx` contains the account and key forms. Its TypeScript client calls the public gateway over HTTP. |
-| `scripts/` | The launcher coordinates profile editing, model preparation and readiness. The smoke client exercises the running HTTP endpoint. The Apple rehearsal exercises recovery against a running Metal engine with disposable stores. |
-| `Makefile`, `compose.yaml`, `pyproject.toml`, `uv.lock` | Root entry points define operator commands, the NVIDIA deployment and reproducible launcher dependencies. |
+| `scripts/` | Legacy launch, key and smoke scripts forward to the installed CLI. The Apple rehearsal exercises recovery against a running Metal engine with disposable stores. |
+| `Makefile` and [make/](../../../make/README.md) | Generated help, compatibility shortcuts, developer workflows and release targets. |
+| `compose.yaml`, `pyproject.toml`, `uv.lock` | Root entry points define operator commands, the NVIDIA deployment and reproducible launcher dependencies. |
 | `tests/` | Startup, deployment compatibility and repository conventions can be checked without a live model. |
 | `.agents/skills/`, `.claude/skills/`, `AGENTS.md`, `CLAUDE.md` | Codex and Claude share one set of instructions and skills through imports and links. |
 | `.github/workflows/` | CI checks repository conventions on changes targeting main. |
@@ -128,6 +129,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       start-the-gateway.md
       stop-the-gateway.md
       troubleshoot-startup.md
+      use-the-cli.md
     index.md
     research/
       benchmark_dependencies.md
@@ -143,6 +145,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         gateway-and-console.md
         gateway-package-structure.md
         inference-access.md
+        operator-cli.md
         runtime-lifecycle.md
         secure-api-key-handover.md
         structured-logging.md
@@ -154,7 +157,12 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       customer-deployment.md
       hardware-acceptance.md
       model-management-console.md
-      operator-cli.md
+  make/
+    README.md
+    console.mk
+    development.mk
+    gateway.mk
+    release.mk
   model-profiles/
     apple/
       default.yaml
@@ -164,10 +172,8 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
   scripts/
     console_cert.py
     gateway_keys.py
-    profile_editor.py
     release.py
     repository_structure.py
-    serving.py
     smoke_stream.py
     start.py
     verify_apple.py
@@ -227,7 +233,10 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
       cli/
         README.md
         __init__.py
+        administration.py
+        credentials.py
         main.py
+        serving.py
       config/
         README.md
         __init__.py
@@ -250,10 +259,14 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
         __init__.py
         deployments.py
         recovery.py
+        serving.py
+        smoke.py
+        startup.py
       persistence.py
       profiles/
         README.md
         __init__.py
+        editor.py
         loader.py
         models.py
       runtime/
@@ -274,6 +287,7 @@ Run `make docs-structure` after adding, moving or deleting files. The tree inclu
     test_console_cert.py
     test_customer.py
     test_gateway.py
+    test_operator_cli.py
     test_skill_alignment.py
     test_startup.py
   ui/

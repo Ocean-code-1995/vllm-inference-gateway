@@ -1,9 +1,9 @@
-"""Compatibility entry point for repository Make targets."""
+"""Backward-compatible launcher for gateway keys."""
 
 import sys
 from pathlib import Path
+
 from inference_gateway.cli.main import main
 
 if __name__ == "__main__":
-    sys.argv.insert(1, "keys")
-    main(Path(__file__).resolve().parents[1])
+    main(Path(__file__).resolve().parents[1], ["keys", *sys.argv[1:]])

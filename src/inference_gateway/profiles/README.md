@@ -14,6 +14,7 @@ The profile describes the checkpoint, supported inputs, context limit and client
 
 | Entry point | Responsibility |
 | --- | --- |
+| [choose](editor.py) | Guide interactive edits and resolve pinned revisions |
 | [read_profile](loader.py) | Select a file and return its path and raw mapping |
 | [parse_profile](models.py) | Validate the mapping for the chosen target |
 | [ModelServingProfile](models.py) | Define shared fields, public model name and YAML serialization |

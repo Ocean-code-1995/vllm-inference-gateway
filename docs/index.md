@@ -19,7 +19,8 @@
 | What vLLM concepts should I learn? | [Concepts video](handbook/development/vllm-concepts.md) |
 | How do we deliver and hand over a customer deployment? | [Delivery checklist](todos/customer-deployment.md) and [site guide](how-to/customer-installation.md) |
 | What comes next for hardware validation, metrics and benchmarking? | [Single-node roadmap](roadmap.md) |
-| Which operator features are planned? | [Operator CLI](todos/operator-cli.md) and [model management](todos/model-management-console.md) |
+| How do I run the operator commands? | [Gateway CLI](how-to/use-the-cli.md) and [Make targets](../make/README.md) |
+| Which operator features are planned? | [Model management](todos/model-management-console.md) |
 | What needs live hardware verification? | [Hardware acceptance](todos/hardware-acceptance.md) |
 | Which implementations are under review? | [Review records](review/) |
 | What informed our benchmark plans? | [Research](research/) |

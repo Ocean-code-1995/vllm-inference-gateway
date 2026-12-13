@@ -49,12 +49,22 @@ Open [the local console](https://127.0.0.1:8443/console/) and sign in with the t
 
 **Terminal 2 · Choose one deployment target**
 
+From the checkout, install the locked environment once and activate it in Terminal 2.
+
+```sh
+uv sync --locked
+source .venv/bin/activate
+gateway --help
+```
+
 | Host | Command |
 | --- | --- |
-| Apple Silicon, macOS 15+ | `make start TARGET=apple` |
-| Linux with NVIDIA GPU | `make start TARGET=nvidia` |
+| Apple Silicon, macOS 15+ | `gateway start --target apple` |
+| Linux with NVIDIA GPU | `gateway start --target nvidia` |
 
 Follow the prompts, choose a public model name such as `local-chat` and wait for **Ready**. In **API Keys**, [create a service account and key](docs/how-to/create-an-api-key.md) for that exact name. For the built-in Chat, select **Playground** permissions. Connect in **Chat** with the API key. The operator credential is only for administration.
+
+With a key exported as `GATEWAY_API_KEY`, run `gateway smoke` to check streaming. See the [operator CLI guide](docs/how-to/use-the-cli.md) for running commands without activation. Existing `make start TARGET=apple` and `make smoke-stream` shortcuts still work. Plain `make` now lists [available targets](make/README.md).
 
 ## Connect an application
 

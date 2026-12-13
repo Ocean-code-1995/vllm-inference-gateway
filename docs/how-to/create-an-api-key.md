@@ -4,10 +4,12 @@ You can issue a key before the model is running. Use the host account that owns 
 
 ## Use the CLI
 
-**1. Create a service account.** This example grants the three actions needed by the Chat playground. Replace `platform` with the responsible team. If the account exists, check its grants with `uv run --locked gateway accounts list` and skip creation.
+[Activate the operator CLI](use-the-cli.md) before running `gateway` commands.
+
+**1. Create a service account.** This example grants the three actions needed by the Chat playground. Replace `platform` with the responsible team. If the account exists, check its grants with `gateway accounts list` and skip creation.
 
 ```sh
-uv run --locked gateway accounts create documents --owner platform \
+gateway accounts create documents --owner platform \
   --model local-chat --scope models:read --scope inference:generate \
   --scope inference:tokenize
 ```
@@ -16,23 +18,23 @@ uv run --locked gateway accounts create documents --owner platform \
 
 ```sh
 set +x
-GATEWAY_API_KEY="$(uv run --locked gateway keys issue \
+GATEWAY_API_KEY="$(gateway keys issue \
   --account documents --name playground --days 90 \
   --model local-chat --scope models:read --scope inference:generate \
   --scope inference:tokenize)" && export GATEWAY_API_KEY
 ```
 
-For an application that only lists models and generates replies, omit the last scope from the key. For interactive prompts, use `make key-issue` with an existing account.
+For an application that only lists models and generates replies, omit the last scope from the key. For interactive prompts, use `gateway keys issue` with an existing account.
 
 **3. Verify the record.** Extract the public identifier without printing the secret.
 
 ```sh
 KEY_ID="${GATEWAY_API_KEY%%.*}"
 KEY_ID="${KEY_ID#gw_}"
-uv run --locked gateway keys inspect "$KEY_ID"
+gateway keys inspect "$KEY_ID"
 ```
 
-Check the name, account, model, scopes and expiry. An empty result means the ID was not found.
+Check the name, account, model, scopes and expiry. An unknown ID produces an error.
 
 ## Use the console
 

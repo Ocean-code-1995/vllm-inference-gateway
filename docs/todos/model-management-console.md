@@ -33,7 +33,7 @@ Show startup stages and a recovery action on failure. Preserve the [last working
 
 ### Startup failure diagnostics
 
-The [launcher](../../scripts/serving.py) reports a failed process or readiness timeout with a log inspection command. Add the affected model name and a short sanitized diagnostic excerpt. Test unattended startup with both failures and missing logs. Preserve the recovery profile and keep credentials and prompt contents out of the excerpt.
+The [launcher](../../src/inference_gateway/operations/serving.py) reports a failed process or readiness timeout with a log inspection command. Add the affected model name and a short sanitized diagnostic excerpt. Test unattended startup with both failures and missing logs. Preserve the recovery profile and keep credentials and prompt contents out of the excerpt.
 
 ## 4. Remove revisions and observe memory
 

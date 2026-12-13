@@ -11,7 +11,7 @@ Apple Metal text inference and recovery have [local evidence](todos/customer-dep
 - Rehearse installation from a verified release on a clean host, including an offline run where required. Verify allowed and denied ingress, private engine access, operator identity and recipient sign-in.
 - Have a second operator restore a backup, confirm old keys and invitations fail, grant fresh access and complete an authenticated request.
 
-**Evidence** — A completed [site acceptance record](todos/customer-deployment.md) covering installation, operation, recovery and handover. Track launch controls and command consistency in the [model management](todos/model-management-console.md) and [operator CLI](todos/operator-cli.md) plans.
+**Evidence** — A completed [site acceptance record](todos/customer-deployment.md) covering installation, operation, recovery and handover. Use the [operator CLI](how-to/use-the-cli.md) for startup and verification. Track additional console controls in the [model management plan](todos/model-management-console.md).
 
 ## 2. Locate latency and capacity limits
 

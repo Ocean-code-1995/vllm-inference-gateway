@@ -10,7 +10,7 @@ User=inference-gateway
 WorkingDirectory=/opt/inference/current
 EnvironmentFile=/etc/inference/launcher.env
 Environment=HF_HUB_OFFLINE=1 GATEWAY_OFFLINE=1 PROFILE=site HF_HUB_CACHE=/opt/inference/current/hub
-ExecStart=/opt/inference/current/.venv/bin/python scripts/start.py --target nvidia --non-interactive
+ExecStart=/opt/inference/current/.venv/bin/gateway start --target nvidia --non-interactive
 TimeoutStartSec=3600
 UMask=0077
 

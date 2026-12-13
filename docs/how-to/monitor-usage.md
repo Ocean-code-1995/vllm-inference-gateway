@@ -1,10 +1,12 @@
 # Monitor usage and set account limits
 
+[Activate the operator CLI](use-the-cli.md) before running `gateway` commands.
+
 For account totals open **Usage** after operator sign-in. Select **Refresh** to reload the ledger. For a CLI report use the same host checkout that serves the model. After sending a [test request](connect-a-client.md), run
 
 ```sh
-uv run --locked gateway usage
-uv run --locked gateway keys list
+gateway usage
+gateway keys list
 ```
 
 Match each `credential` to its public key ID. The report groups generation attempts by key. An empty list means this store has no recorded attempts.
@@ -14,7 +16,7 @@ Match each `credential` to its public key ID. The report groups generation attem
 - `last_used` is the latest recorded generation attempt in Unix seconds.
 - `provisional` counts unresolved reservations across all days. Interrupted work or missing final usage can leave the full reservation charged.
 
-To change an account ceiling, open [API Keys](start-the-console.md) and expand **Service accounts**. Choose **Edit**, review its owner, models and permissions, then set requests per minute, concurrency or tokens per day. Save and run `uv run --locked gateway accounts list` to verify the updated values.
+To change an account ceiling, open [API Keys](start-the-console.md) and expand **Service accounts**. Choose **Edit**, review its owner, models and permissions, then set requests per minute, concurrency or tokens per day. Save and run `gateway accounts list` to verify the updated values.
 
 The next request uses the new limits. Rotating a key keeps account usage intact. For a 429, read the [error reason](../handbook/operations/gateway-api.md#limits-and-errors) before retrying.
 

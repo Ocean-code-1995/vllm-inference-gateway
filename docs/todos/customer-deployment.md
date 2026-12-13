@@ -46,7 +46,7 @@ Use the [handover checklist](../how-to/customer-installation.md#handover-checkli
 
 ## Decisions and release gates
 
-Keep SQLite, one node and application-level attribution for this milestone. Multiple replicas require shared admission, durable quotas and session coordination. A separate employee-facing app, custom identity provider, built-in approval system and multi-node scheduler are outside this gateway. Customers prohibiting persisted bearer credentials need an approved alternative workload identity before use. Preserve the [CLI follow-up](operator-cli.md) for command naming.
+Keep SQLite, one node and application-level attribution for this milestone. Multiple replicas require shared admission, durable quotas and session coordination. A separate employee-facing app, custom identity provider, built-in approval system and multi-node scheduler are outside this gateway. Customers prohibiting persisted bearer credentials need an approved alternative workload identity before use. Use the [operator CLI](../how-to/use-the-cli.md) for command names.
 
 Keep the deployment private until identity, network, backup and hardware acceptance pass. Do not infer customer certification from local checks. Record simulated and real observations separately. Update [access](../handbook/operations/access.md), [startup](../handbook/operations/startup.md) and the [how-to index](../how-to/README.md), then move verified work to review and archive only after acceptance.
 
@@ -56,7 +56,7 @@ Local review on 2026-12-13, Apple Silicon macOS. No live inference benchmark was
 
 | Work | Implemented and exercised | Still required for customer acceptance |
 | --- | --- | --- |
-| A–B | [Startup](../../scripts/start.py), [authentication](../../src/inference_gateway/api/inference/auth.py) and [access tests](../../tests/test_access.py). Clean launcher state, simulated engine, revoked credentials, post-start issuance and temporary secret files. | Confirm a real first stream, denied actions, approved limits, expiry and rotation using the application backend and customer vault. |
+| A–B | [Startup](../../src/inference_gateway/operations/startup.py), [authentication](../../src/inference_gateway/api/inference/auth.py) and [access tests](../../tests/test_access.py). Clean launcher state, simulated engine, revoked credentials, post-start issuance and temporary secret files. | Confirm a real first stream, denied actions, approved limits, expiry and rotation using the application backend and customer vault. |
 | C | [Operator identity](../../src/inference_gateway/identity/provider.py) and [identity tests](../../tests/test_customer.py). Signed test tokens, simulated HTTP token and JWKS endpoints, key rotation, authorization failures, replay and provider outage. | Verify actual group claims, MFA assurance, signing rotation, logout, callback TLS and OS privileges with the site identity team. |
 | D | [Console](../../ui/src/Console.tsx), [operations](../../ui/src/Operations.tsx) and [approved profiles](../../src/inference_gateway/operations/deployments.py). Browser fixtures, a disposable HTTPS management workflow and mocked subprocess calls. | Exercise launch, restart and replacement on the GPU. The console uses host-approved profiles. General model search, arbitrary downloads and profile editing in the browser remain in the separate Models plan. |
 | E | [Usage](../../src/inference_gateway/access/usage.py), event history and JSON-lines export. A read-only operator exercised the dashboard with fixture data. | Connect the customer collector, protect event integrity, validate retention and check the incident escalation process. Provider failures remain in provider-side logs. |
@@ -65,6 +65,10 @@ Local review on 2026-12-13, Apple Silicon macOS. No live inference benchmark was
 
 The initial verification commands included `make test` (66 tests on Python 3.10 and 3.13), `npm --prefix ui run build`, `npm --prefix ui test` (9 browser tests), `uv lock --check`, `docker compose config --quiet` with dummy mount variables, and `python3 scripts/repository_structure.py --check`. The later [handover checks](../review/archive/secure-api-key-handover.md) cover the expanded suite and Apple data recovery. The operator accepted the local workflow. Site acceptance remains open.
 
+
+## CLI checks before site acceptance
+
+Repeat the [operator CLI verification](../review/archive/operator-cli.md#review-results) after a cold Apple launch and on the customer NVIDIA runtime. Verify startup and streaming from the installed bundle on an isolated host. Record the hardware, pinned model revision, runtime and workload.
 
 ## Apple site 01 observations, 2026-12-13
 

@@ -4,6 +4,8 @@
 
 By default, the gateway listens at `http://127.0.0.1:8000`. Use the [startup guide](startup.md) to issue a client key, export `GATEWAY_API_KEY`, and start the model. If you changed `GATEWAY_PORT`, use the address printed at startup throughout these examples. For remote clients, terminate TLS at a reverse proxy and keep infrastructure probes private.
 
+With an exported application key, [run `gateway smoke`](../../how-to/use-the-cli.md#check-the-running-service) to check discovery and a streamed reply on the configured loopback port. Discovery has a five-second deadline and streaming has a 90-second deadline.
+
 ## Public API contract
 
 Send `Authorization: Bearer <key>` on discovery, capability and chat requests. Revocation takes effect on the next request. [Account and key permissions](access.md) must both allow the active alias and the operation. Discovery and capabilities require `models:read`, chat requires `inference:generate` and explicit token counting requires `inference:tokenize`. Internal generation checks count prompts regardless of the standalone counting grant.
