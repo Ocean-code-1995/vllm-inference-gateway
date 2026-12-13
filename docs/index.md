@@ -14,10 +14,12 @@
 | How do I configure the gateway? | [Launcher settings](handbook/operations/startup.md#configure-the-gateway) and [gateway policy](handbook/operations/gateway-api.md#gateway-policy) |
 | How do I call the gateway or interpret a streamed response? | [Gateway API](handbook/operations/gateway-api.md#public-api-contract) |
 | How do I test a model in the browser and read its metrics? | [Model Test Chat](handbook/operations/gateway-api.md#test-a-model-in-the-browser) |
+| How do the Python packages work together? | [Gateway package guides](../src/inference_gateway/README.md) |
 | Where does a change belong? | [Repository structure](handbook/development/repository-structure.md) |
 | What vLLM concepts should I learn? | [Concepts video](handbook/development/vllm-concepts.md) |
 | How do we deliver and hand over a customer deployment? | [Delivery checklist](todos/customer-deployment.md) and [site guide](how-to/customer-installation.md) |
-| What development work remains? | [Operator CLI](todos/operator-cli.md) and [model management](todos/model-management-console.md) |
+| What comes next for hardware validation, metrics and benchmarking? | [Single-node roadmap](roadmap.md) |
+| Which operator features are planned? | [Operator CLI](todos/operator-cli.md) and [model management](todos/model-management-console.md) |
 | What needs live hardware verification? | [Hardware acceptance](todos/hardware-acceptance.md) |
 | Which implementations are under review? | [Review records](review/) |
 | What informed our benchmark plans? | [Research](research/) |
@@ -26,4 +28,4 @@ Start plans in `docs/todos/`. Move an implemented plan to `docs/review/` while i
 
 ## Maintain the guides
 
-When an operator workflow changes, update the affected guide under `docs/how-to/` and its [task index](how-to/README.md). Add a guide for a new task. Keep configuration details and rationale in the handbook and link the two directions. Verify commands, expected outcomes and links during feature review. Record any hardware-dependent checks still open.
+During feature review, check whether an operator or API consumer needs different instructions. Update the existing guide or add a guide for a distinct new task under `docs/how-to/`. Keep the [task index](how-to/README.md) current. In the review record, link the affected guide or briefly explain why the instructions still apply. Keep configuration details and rationale in the handbook and link the two directions. Verify commands, expected outcomes and links during feature review. Record any hardware-dependent checks still open.

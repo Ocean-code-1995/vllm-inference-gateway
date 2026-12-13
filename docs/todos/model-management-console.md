@@ -1,6 +1,6 @@
 # Manage a single model deployment from the console
 
-The [operator console](../../src/inference_gateway/management.py) already runs independently of the model and supports launching [host-approved profiles](../../src/inference_gateway/deployments.py) through **Deployments**. The remaining goal is interactive model management.
+The [operator console](../../src/inference_gateway/api/management/app.py) already runs independently of the model and supports launching [host-approved profiles](../../src/inference_gateway/operations/deployments.py) through **Deployments**. The remaining goal is interactive model management.
 
 After host setup, an operator should be able to open **Models** with an empty cache, download a pinned Hugging Face revision, configure it, deploy it and stream a reply in **Chat**. Models stays available during startup, shutdown and failed replacements. Support one host and one active deployment across Apple Metal and NVIDIA Docker.
 
@@ -15,7 +15,7 @@ Preserve the independent management service, loopback binding, operator authenti
 
 ## 2. Download and configure
 
-Share [checkpoint handling](../../src/inference_gateway/checkpoints.py) and [profile validation](../../src/inference_gateway/profiles/models.py) with the CLI. Keep terminal prompts in the CLI and runtime credentials on the host.
+Share [checkpoint handling](../../src/inference_gateway/runtime/checkpoints.py) and [profile validation](../../src/inference_gateway/profiles/models.py) with the CLI. Keep terminal prompts in the CLI and runtime credentials on the host.
 
 - Resolve a model ID and optional revision to a commit. Preview missing bytes when known, check free disk space and download while the current model keeps serving. Show progress, safe errors and retry. Mark a revision usable only after snapshot verification.
 - Edit supported settings for the selected target, including public name, input capabilities and context window. Show saved and running values separately. Validate on the server before saving and explain which changes require redeployment.

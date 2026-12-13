@@ -2,7 +2,7 @@
 
 ## Project
 
-Inference Gateway aims to serve open-source models through an OpenAI-compatible API using Docker and vLLM. The first milestone is reliable single-node serving. Consult the [roadmap](README.md) for intent and check current code and configuration before describing a capability as implemented.
+Inference Gateway serves local models through an OpenAI-compatible chat API on a single host. Read the [project overview](README.md) for current capabilities and the [roadmap](docs/roadmap.md) for intent. Check code, configuration and target-specific evidence before describing a capability as verified.
 
 ## Python function contracts
 

@@ -26,7 +26,7 @@ Accept inline PNG and JPEG for the first image release. Validate decoded type, i
 
 ## Chat message content
 
-Define one Pydantic `ChatCompletionRequest` in `src/inference_gateway/api/schemas/chat.py`. A user message accepts either a plain string, such as `"content": "Hello"`, or an ordered list of content items. Use each item's `type` field to select its schema and keep the field validators beside the models.
+Define one Pydantic `ChatCompletionRequest` in `src/inference_gateway/api/inference/schemas/chat.py`. A user message accepts either a plain string, such as `"content": "Hello"`, or an ordered list of content items. Use each item's `type` field to select its schema and keep the field validators beside the models.
 
 | Python type | Meaning | OpenAI-compatible JSON item |
 | --- | --- | --- |

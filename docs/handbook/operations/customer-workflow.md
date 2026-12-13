@@ -41,7 +41,7 @@ flowchart TD
 | `POST /gateway/v1/token-count` | Denied | Allowed | Denied |
 | Manage credentials or deploy a model | Denied | Denied | Denied |
 
-The [authentication code](../../../src/inference_gateway/api/auth.py) checks both grants on every new request. An operation and the public model name must each be present on **both** the account and the key. If the administrator removes generation from the account, the backend key loses generation on its next request. Adding it back can restore access to an existing key that still carries that scope. Revoke a key to retire it permanently.
+The [authentication code](../../../src/inference_gateway/access/policy.py) checks both grants on every new request. An operation and the public model name must each be present on **both** the account and the key. If the administrator removes generation from the account, the backend key loses generation on its next request. Adding it back can restore access to an existing key that still carries that scope. Revoke a key to retire it permanently.
 
 Keys share the account's daily token allowance. Give development and production separate accounts if they need separate budgets or revocation boundaries. Follow [Onboard a consumer](../../how-to/onboard-a-consumer.md) to issue and deliver a credential.
 

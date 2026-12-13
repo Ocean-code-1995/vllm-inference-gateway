@@ -1,225 +1,134 @@
-# ***Inference Gateway***
----
----
+# vLLM Inference Gateway
 
-A production-oriented platform for deploying open-source language models behind a secure, observable, and OpenAI-compatible API.
+[![Gateway tests](https://github.com/Ocean-code-1995/vllm-inference-gateway/actions/workflows/gateway-tests.yml/badge.svg?branch=main)](https://github.com/Ocean-code-1995/vllm-inference-gateway/actions/workflows/gateway-tests.yml)
+[![Console tests](https://github.com/Ocean-code-1995/vllm-inference-gateway/actions/workflows/console-tests.yml/badge.svg?branch=main)](https://github.com/Ocean-code-1995/vllm-inference-gateway/actions/workflows/console-tests.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB)](pyproject.toml)
 
-The system is designed to run on NVIDIA DGX Spark as well as other CUDA-capable GPU environments using Docker and vLLM.
+**Serve a local language model to applications through an OpenAI-compatible chat API.** Deploy on a single host, grant each application access to the model and set limits on how much it can use.
 
-## Local startup
+[Getting started](docs/how-to/getting-started.md) · [API reference](docs/handbook/operations/gateway-api.md) · [Architecture](src/inference_gateway/README.md) · [Documentation](docs/index.md) · [Roadmap](docs/roadmap.md)
 
-**[From a fresh checkout to your first chat](docs/how-to/getting-started.md)** covers the whole setup. On a private Mac, run `make console-trust` once per certificate. Start the console with `make console-local`, deploy a model from a second terminal with `make start TARGET=apple` or `make start TARGET=nvidia`, then grant a key access to its public name.
+An internal assistant and a document processor can share one GPU while using separate service accounts, API keys and daily token budgets. Each application manages its own end users. Operators can rotate one application's key or revoke its access without restarting the model.
 
-For another application, [hand over a scoped key](docs/how-to/onboard-a-consumer.md) using a one-time link. The recipient collects the key on a separate page and receives the model name and API endpoint.
+## Table of contents
 
-Browse the [how-to guides](docs/how-to/README.md) for individual tasks or the [startup handbook](docs/handbook/operations/startup.md) for runtime requirements, configuration and recovery.
+- [What the gateway does](#what-the-gateway-does)
+- [Run your first model](#run-your-first-model)
+- [Connect an application](#connect-an-application)
+- [Operator console and key handover](#operator-console-and-key-handover)
+- [Architecture](#architecture)
+- [Verification and deployment status](#verification-and-deployment-status)
+- [Documentation](#documentation)
+- [Engineering principles and roadmap](#engineering-principles-and-roadmap)
 
-## Goal
+![Model Test Chat showing a Python response from Qwen3 with time to first text and output token count](docs/assets/screenshots/chat.png)
 
-Inference Gateway is a standalone inference service. Other services call its OpenAI-compatible API and manage their own end users. The bundled console is for operators and model testing.
+## What the gateway does
 
-**What finished means for a single-node deployment**
+| Capability | Available today |
+| --- | --- |
+| Model serving | Stream chat completions, discover the public model name, inspect capabilities and count prompt tokens. |
+| Deployment | Pin checkpoint revisions, reuse cached weights and configure context limits through [model profiles](src/inference_gateway/profiles/README.md). |
+| Access | Restrict keys by model and operation, set expiration dates, rotate or revoke credentials and deliver them through single-use links. |
+| Resource limits | Enforce request rates, concurrency, output ceilings and daily account budgets shared across keys. |
+| Administration | Use the HTTPS console or local CLI. Configure OpenID Connect for named operators and role-based access. |
+| Operations | Check readiness, inspect structured request events, review usage and audit history, and back up or restore gateway state. |
 
-> You can take a clean installation of the software, deliver it to a simulated customer environment, configure administrators, deploy a model, authorize applications, process real inference requests, monitor usage, revoke access, recover the installation and hand it over to another operator without depending on your personal development environment.
+## Run your first model
 
-The optional [Apple Metal rehearsal](docs/how-to/getting-started.md#verify-access-and-recovery-on-apple-metal) checks access and recovery on a running Mac. Clean installation and independent handover still require separate verification.
+Start with the [prerequisites and first-run guide](docs/how-to/getting-started.md#before-you-start). The launcher requires a separate vLLM Metal environment on Apple Silicon or a GPU-enabled Docker Compose installation on Linux.
 
-Inference Gateway should make self-hosted LLMs easier to deploy, operate, benchmark, and tune for real production workloads.
+**Terminal 1 · Start the operator console**
 
-It will cover the full inference path:
-
-```text
-Client
-→ API Gateway
-→ Authentication and Validation
-→ Request Scheduling
-→ vLLM
-→ GPU
-→ Streaming Response
-→ Metrics and Audit Logs
+```sh
+make console-trust  # Private Mac only, once per development certificate
+make console-local
 ```
 
-## Core Capabilities
+Open [the local console](https://127.0.0.1:8443/console/) and sign in with the temporary operator credential printed in this terminal. The console can start before a model is available. For managed installations, follow the [site certificate instructions](docs/how-to/start-the-console.md#managed-host).
 
-### Model Serving
+**Terminal 2 · Choose one deployment target**
 
-* OpenAI-compatible inference API
-* Streaming chat completions
-* Configurable models and context limits
-* Quantized model support
-* Model warm-up and readiness checks
-* Graceful startup and shutdown
+| Host | Command |
+| --- | --- |
+| Apple Silicon, macOS 15+ | `make start TARGET=apple` |
+| Linux with NVIDIA GPU | `make start TARGET=nvidia` |
 
-### Deployment
+Follow the prompts, choose a public model name such as `local-chat` and wait for **Ready**. In **API Keys**, [create a service account and key](docs/how-to/create-an-api-key.md) for that exact name. For the built-in Chat, select **Playground** permissions. Connect in **Chat** with the API key. The operator credential is only for administration.
 
-* Docker-based deployment
-* NVIDIA Container Toolkit support
-* DGX Spark and generic NVIDIA GPU compatibility
-* Environment-based configuration
-* Persistent model cache
-* Reproducible local and on-premises setup
+## Connect an application
 
-### Production API Layer
+[Hand over a key](docs/how-to/onboard-a-consumer.md) with `inference:generate` for the chosen model. Add `models:read` if the client needs discovery. The [client guide](docs/how-to/connect-a-client.md) shows how to set `GATEWAY_API_KEY`, `MODEL` and `GATEWAY_URL`.
 
-* API-key authentication
-* Request validation
-* Rate limiting and token limits
-* Timeouts and request cancellation
-* Structured error responses
-* Health, readiness, and model-information endpoints
+With the OpenAI Python SDK installed, use the gateway origin (`http://127.0.0.1:8000` locally or the site's HTTPS origin) as `GATEWAY_URL`. The example appends `/v1` once.
 
-### Observability
+```python
+import os
+from openai import OpenAI
 
-The platform will measure the complete request lifecycle rather than only model throughput.
-
-Key metrics include:
-
-* Queue time
-* Time to first token
-* Inter-token latency
-* End-to-end latency
-* Prompt and generation throughput
-* Input and output token counts
-* Concurrent and waiting requests
-* KV-cache utilization
-* GPU memory utilization
-* Request failures and preemptions
-* P50, P95, and P99 latency
-
-### Workload-Based Benchmarking
-
-The benchmark suite will use realistic workload profiles instead of isolated tokens-per-second tests.
-
-It will cover:
-
-* Short and long prompts
-* Short tool calls and long generations
-* Repeated system and tool prefixes
-* Agent conversations
-* Context compression boundaries
-* Mixed request sizes
-* Different concurrency levels
-* Burst traffic
-* Prefix caching
-* Chunked prefill
-* Quantization
-* Scheduler configuration
-
-The objective is to identify whether latency comes from queueing, prefill, decode, API buffering, or insufficient GPU capacity.
-
-### Performance Tuning
-
-The platform will expose and evaluate relevant vLLM settings, including:
-
-* `max_num_batched_tokens`
-* `max_num_seqs`
-* `max_model_len`
-* `gpu_memory_utilization`
-* Prefix caching
-* Chunked prefill
-* KV-cache configuration
-* Quantization
-* Speculative decoding
-* Tensor parallelism
-
-Configurations will be evaluated against explicit service targets such as:
-
-```text
-P95 time to first token below 1.5 seconds
-P95 inter-token latency below 60 milliseconds
-Support at least 12 concurrent requests
-No out-of-memory failures
-Minimal request preemption
+client = OpenAI(
+    base_url=os.environ["GATEWAY_URL"].rstrip("/") + "/v1",
+    api_key=os.environ["GATEWAY_API_KEY"],
+)
+stream = client.chat.completions.create(
+    model=os.environ["MODEL"],
+    messages=[{"role": "user", "content": "Explain batching in one sentence."}],
+    max_tokens=128,
+    stream=True,
+)
+for chunk in stream:
+    if chunk.choices:
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
 ```
 
-Browse the [documentation index](docs/index.md) and [current repository structure](docs/handbook/development/repository-structure.md) for the implemented layout.
+## Operator console and key handover
 
-## Planned Architecture
+| Administrator | Recipient |
+| --- | --- |
+| [![API Keys with service accounts, a pending collection and key permissions](docs/assets/screenshots/access-management.png)](docs/assets/screenshots/access-management.png) | [![Recipient preview with the approved model, permissions and account limits](docs/assets/screenshots/credential-collection.png)](docs/assets/screenshots/credential-collection.png) |
+| Approve a grant, track a pending link or rotate a key. | Review the grant and collect the secret once. |
 
-```text
-inference-gateway/
-├── api/             # OpenAI-compatible endpoints and streaming
-├── auth/            # API keys, quotas, and access policies
-├── runtime/         # vLLM process and model lifecycle management
-├── config/          # Model, hardware, and workload configuration
-├── observability/   # Metrics, tracing, logging, and dashboards
-├── benchmarks/      # Load tests and workload simulations
-├── deployments/     # Docker and infrastructure configuration
-├── tests/           # Unit, integration, and load tests
-└── docs/            # Architecture and operational documentation
-```
+Opening the link previews the grant. A successful claim creates the credential and consumes the invitation in one transaction. The recipient stores the secret in the application's secret manager. The screenshots use disposable accounts.
 
-## Project Phases
+## Architecture
 
-### Phase 1 — Reliable Model Serving
+<p align="center">
+  <img src="assets/README/architecture.png" width="720" alt="The inference API streams responses from the private engine. Management, collection and inference share access policy and SQLite storage.">
+</p>
 
-* Dockerized vLLM deployment
-* OpenAI-compatible API
-* Streaming responses
-* Health and readiness checks
-* Configurable model loading
+[Editable Excalidraw source](assets/README/architecture.excalidraw) · [Full-size diagram](assets/README/architecture.png)
 
-### Phase 2 — Production Controls
+The [inference listener](src/inference_gateway/api/inference/README.md) serves applications. The HTTPS server hosts [management](src/inference_gateway/api/management/README.md) and [collection](src/inference_gateway/api/collection/README.md) with separate authentication flows. A dedicated recipient hostname can expose just the collection page and its endpoints.
 
-* Authentication
-* Rate limiting
-* Request validation
-* Timeouts and cancellation
-* Audit logging
-* Structured error handling
+The gateway enforces application permissions and usage limits. The deployment team controls TLS, ingress, firewall rules and network isolation. See [security responsibilities](docs/handbook/operations/security-layers.md).
 
-### Phase 3 — Observability
+## Verification and deployment status
 
-* Request-level latency metrics
-* vLLM and GPU metrics
-* Prometheus integration
-* Grafana dashboards
-* P50, P95, and P99 reporting
+| Target | Evidence and remaining checks |
+| --- | --- |
+| Apple Silicon · vLLM Metal | Text streaming, key handover, rotation, revocation and cold recovery [verified locally on Apple M4](docs/todos/customer-deployment.md#apple-site-01-observations-2026-12-13). |
+| Linux · NVIDIA Docker Compose | Adapter and deployment configuration implemented. [Live GPU acceptance](docs/todos/hardware-acceptance.md) remains open, including a DGX Spark reference deployment. |
+| Customer installation | [Installation and recovery procedures](docs/how-to/customer-installation.md) are available. Verify a clean install, network boundaries, identity integration and independent handover at the target site. |
 
-### Phase 4 — Benchmarking and Tuning
+| Check | How to run |
+| --- | --- |
+| API contracts, access lifecycle, startup and package boundaries | `make test` |
+| Browser workflows with test fixtures | `make console-build`, then `cd ui && npx playwright install chromium && npm test` in a separate terminal |
+| [Apple recovery rehearsal](docs/how-to/getting-started.md#verify-access-and-recovery-on-apple-metal) | `make verify-apple` with the console, gateway and Metal engine running. Uses disposable stores. |
 
-* Realistic workload generator
-* Concurrency and burst testing
-* Prefix-cache experiments
-* Prefill and decode analysis
-* Quantization comparisons
-* Reproducible benchmark reports
+## Documentation
 
-### Phase 5 — Hardware-Aware Optimization
+| I want to… | Start here |
+| --- | --- |
+| Launch or troubleshoot a model | [Configure a model](docs/how-to/configure-a-model.md) · [Startup handbook](docs/handbook/operations/startup.md) · [Troubleshooting](docs/how-to/troubleshoot-startup.md) |
+| Operate application access | [Manage keys](docs/how-to/manage-api-keys.md) · [Monitor usage](docs/how-to/monitor-usage.md) · [Access policies](docs/handbook/operations/access.md) |
+| Plan an on-premises deployment | [Customer workflow](docs/handbook/operations/customer-workflow.md) · [Site checklist](docs/todos/customer-deployment.md) |
+| Work on the code | [Package guides](src/inference_gateway/README.md) · [Repository map](docs/handbook/development/repository-structure.md) |
 
-* GPU and memory detection
-* Model compatibility checks
-* Automatic configuration recommendations
-* Workload-driven tuning suggestions
-* DGX Spark reference configuration
+Browse all [how-to guides](docs/how-to/README.md) and the [documentation index](docs/index.md).
 
-## Design Principles
+## Engineering principles and roadmap
 
-* **Measure before optimizing**
-* **Optimize for real workloads, not synthetic peak throughput**
-* **Keep the deployment reproducible**
-* **Preserve streaming across the complete request path**
-* **Separate API concerns from inference-engine concerns**
-* **Fail safely under overload**
-* **Expose configuration decisions clearly**
-* **Remain portable across supported NVIDIA GPU environments**
+Keep model launches reproducible, separate HTTP handling from engine lifecycle, preserve streaming through the gateway and bound work before it reaches the GPU. Measure representative workloads before changing engine settings.
 
-## Success Criteria
-
-The project is successful when a team can:
-
-1. Deploy a supported model using Docker.
-2. Access it through a secure OpenAI-compatible API.
-3. Stream responses without intermediate buffering.
-4. Observe where latency occurs.
-5. Benchmark the system using realistic traffic.
-6. Tune the deployment against defined latency and concurrency targets.
-7. Reproduce the same deployment on DGX Spark or another supported NVIDIA GPU.
-8. Operate the service reliably without requiring detailed knowledge of vLLM internals.
-
-## Status
-
-This project is under active development.
-
-The initial focus is reliable single-node inference with vLLM. Additional runtime backends, distributed deployment, and automated tuning may be added after the core serving and benchmarking foundations are stable.
-
+The [roadmap](docs/roadmap.md) covers hardware acceptance, Prometheus and Grafana, workload benchmarks and hardware-specific tuning. The goal is for another team to install, operate, recover and upgrade a single-node deployment independently.
