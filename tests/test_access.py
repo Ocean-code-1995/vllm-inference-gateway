@@ -12,10 +12,9 @@ from unittest.mock import patch
 
 import httpx
 
-from inference_gateway.api.auth import authenticate, has_access
-from inference_gateway.api.request_diagnostics import RequestDiagnostics
-from inference_gateway.api.usage import report, reserve, settle
-from inference_gateway.collections import (
+from inference_gateway.access.credentials import manage
+from inference_gateway.access.grants import SCOPES, Account, Key
+from inference_gateway.access.invitations import (
     Invitation,
     cancel_invitation,
     collect,
@@ -23,10 +22,11 @@ from inference_gateway.collections import (
     history,
     invite,
 )
-from inference_gateway.credentials import manage
-from inference_gateway.grants import SCOPES, Account, Key
-from inference_gateway.management import console, serve
-from inference_gateway.recovery import snapshot_state
+from inference_gateway.access.policy import has_access
+from inference_gateway.access.usage import report, reserve, settle
+from inference_gateway.api.inference.auth import authenticate
+from inference_gateway.api.management.app import console, serve
+from inference_gateway.operations.recovery import snapshot_state
 
 
 class AccessTests(unittest.IsolatedAsyncioTestCase):
@@ -99,16 +99,13 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
                 pool.map(reserve, [usage] * 2, identities, ["a", "b"], [2, 2], [5, 5])
             )
         self.assertEqual(sum(outcomes), 1)
-        details = RequestDiagnostics(
-            ["a", "b"][outcomes.index(True)], "apple", "local", output_tokens=1
-        )
-        settle(usage, details)
-        details.output_tokens = 0
-        settle(usage, details)
+        request_id = ["a", "b"][outcomes.index(True)]
+        settle(usage, request_id, 1)
+        settle(usage, request_id, 0)
         self.assertEqual(report(usage)[0]["charged"], 3)
         self.assertTrue(reserve(usage, identities[0], "c", 2, 5))
         self.assertFalse(reserve(usage, identities[1], "d", 1, 1))
-        with patch("inference_gateway.api.usage.time.time", return_value=4102444800):
+        with patch("inference_gateway.access.usage.time.time", return_value=4102444800):
             self.assertTrue(reserve(usage, identities[1], "e", 1, 9))
 
     def test_console_port_in_use(self) -> None:
@@ -120,9 +117,9 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
         (self.root / "ui/dist/assets").mkdir(parents=True)
         (self.root / "ui/dist/index.html").touch()
         with (
-            patch("inference_gateway.management.socket.socket") as socket_factory,
-            patch("inference_gateway.management.open") as terminal,
-            patch("inference_gateway.management.uvicorn.Server") as server,
+            patch("inference_gateway.api.management.app.socket.socket") as socket_factory,
+            patch("inference_gateway.api.management.app.open") as terminal,
+            patch("inference_gateway.api.management.app.uvicorn.Server") as server,
         ):
             listener = socket_factory.return_value.__enter__.return_value
             listener.bind.side_effect = OSError(errno.EADDRINUSE, "busy")
@@ -146,7 +143,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             path = "/console/gateway-status"
             with (
                 patch.dict("os.environ", GATEWAY_PORT="8000"),
-                patch("inference_gateway.management.httpx.AsyncClient") as factory,
+                patch("inference_gateway.api.management.app.httpx.AsyncClient") as factory,
             ):
                 probe = factory.return_value.__aenter__.return_value.get
                 probe.return_value = httpx.Response(
@@ -282,7 +279,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             self.keys, "test", request.model_copy(update={"operation": "b" * 20}), None
         )
         with patch(
-            "inference_gateway.collections.time.time", return_value=expired["expires"]
+            "inference_gateway.access.invitations.time.time", return_value=expired["expires"]
         ):
             with self.assertRaises(ValueError):
                 collect(self.keys, digest(str(expired["token"])), None)
@@ -363,7 +360,7 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(
                 issued["secret"].encode(), (self.keys / "access.sqlite3").read_bytes()
             )
-            with patch("inference_gateway.api.auth.time.time", return_value=4102444800):
+            with patch("inference_gateway.access.policy.time.time", return_value=4102444800):
                 self.assertIsNone(authenticate(self.keys, header))
             new = manage(self.keys, "test", "rotate", issued["id"])
             self.assertIsNotNone(authenticate(self.keys, header))

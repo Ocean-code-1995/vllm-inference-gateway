@@ -14,11 +14,11 @@ import httpx
 from joserfc import jwt
 from joserfc.jwk import RSAKey
 
-from inference_gateway.collections import Invitation, invite
-from inference_gateway.credentials import manage
-from inference_gateway.grants import Account, Key
-from inference_gateway.management import console
-from inference_gateway.operator_identity import Provider
+from inference_gateway.access.credentials import manage
+from inference_gateway.access.grants import Account, Key
+from inference_gateway.access.invitations import Invitation, invite
+from inference_gateway.api.management.app import console
+from inference_gateway.identity.provider import Provider
 
 
 class CustomerTests(unittest.IsolatedAsyncioTestCase):
@@ -417,13 +417,13 @@ class RecoveryTests(unittest.TestCase):
         Returns:
             None after confirming only the source credential remains usable.
         """
-        from inference_gateway.access_store import audit_events
-        from inference_gateway.api.auth import authenticate
-        from inference_gateway.api.usage import ledger
-        from inference_gateway.cli import main
-        from inference_gateway.credentials import manage
-        from inference_gateway.grants import SCOPES, Account
-        from inference_gateway.recovery import snapshot_state
+        from inference_gateway.access.credentials import manage
+        from inference_gateway.access.grants import SCOPES, Account
+        from inference_gateway.access.store import audit_events
+        from inference_gateway.access.usage import ledger
+        from inference_gateway.api.inference.auth import authenticate
+        from inference_gateway.cli.main import main
+        from inference_gateway.operations.recovery import snapshot_state
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -488,8 +488,8 @@ class ReleaseTests(unittest.TestCase):
         import yaml
         from huggingface_hub import constants
 
-        from inference_gateway.checkpoints import snapshot
         from inference_gateway.profiles.models import parse_profile
+        from inference_gateway.runtime.checkpoints import snapshot
         from scripts.release import manifest, offline
 
         with tempfile.TemporaryDirectory() as tmp:

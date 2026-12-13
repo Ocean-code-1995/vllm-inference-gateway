@@ -11,18 +11,18 @@ from unittest.mock import patch
 import httpx
 from starlette.types import Message
 
-from inference_gateway.access_store import check_store
-from inference_gateway.api.app import create_app
-from inference_gateway.api.request_diagnostics import RequestDiagnostics
-from inference_gateway.api.stream_stats import StreamStats
-from inference_gateway.api.upstream import vision_probe
+from inference_gateway.access.credentials import manage
+from inference_gateway.access.grants import SCOPES, Account, Key
+from inference_gateway.access.store import check_store
+from inference_gateway.api.inference.app import create_app
+from inference_gateway.api.inference.request_diagnostics import RequestDiagnostics
+from inference_gateway.api.inference.stream_stats import StreamStats
+from inference_gateway.api.inference.upstream import vision_probe
 from inference_gateway.config.gateway import (
     LEGACY_POLICY,
     AdmissionLimits,
     GatewayTimeouts,
 )
-from inference_gateway.credentials import manage
-from inference_gateway.grants import SCOPES, Account, Key
 from inference_gateway.observability.terminal import render
 from inference_gateway.profiles.models import parse_profile
 
@@ -476,7 +476,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             None once the same request succeeds after the advertised delay.
         """
         await self.configure("text", limits=LEGACY_POLICY.admission.model_copy(update={"requests_per_minute": 1}))
-        with patch("inference_gateway.api.admission.time") as clock:
+        with patch("inference_gateway.api.inference.admission.time") as clock:
             clock.monotonic.return_value = 100
             await self.client.get("/v1/models", headers=self.headers)
             clock.monotonic.return_value = 145.4
@@ -751,7 +751,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         Returns:
             None after confirming only trusted usage is charged on completion.
         """
-        from inference_gateway.api.usage import report
+        from inference_gateway.access.usage import report
 
         policy = self.policy.model_copy(update={"daily": 10})
         manage(self.keys, "test", "update", policy=policy)

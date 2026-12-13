@@ -15,16 +15,21 @@ from huggingface_hub import constants
 from profile_editor import choose
 from serving import deploy
 
-from inference_gateway.access_store import check_store
-from inference_gateway.api.auth import has_access
-from inference_gateway.api.usage import ledger
-from inference_gateway.checkpoints import cached_files, check_vision, preview, snapshot
+from inference_gateway.access.policy import has_access
+from inference_gateway.access.store import check_store
+from inference_gateway.access.usage import ledger
 from inference_gateway.config.launcher import LauncherSettings
 from inference_gateway.config.loader import load_settings
 from inference_gateway.persistence import save_yaml, write_atomic
 from inference_gateway.profiles.loader import read_profile
 from inference_gateway.profiles.models import ModelServingProfile, parse_profile
 from inference_gateway.runtime import select_runtime
+from inference_gateway.runtime.checkpoints import (
+    cached_files,
+    check_vision,
+    preview,
+    snapshot,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / ".gateway"

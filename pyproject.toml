@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-gateway = "inference_gateway.cli:main"
+gateway = "inference_gateway.cli.main:main"
 
 [build-system]
 requires = ["uv_build>=0.11.6,<0.12"]

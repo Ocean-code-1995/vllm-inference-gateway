@@ -1,1 +1,1 @@
-"""Authenticated HTTP interface to a local inference deployment."""
+"""HTTP interfaces for inference, operators and credential recipients."""

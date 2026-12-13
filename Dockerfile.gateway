@@ -12,4 +12,4 @@ COPY pyproject.toml uv.lock ./
 COPY src/ src/
 RUN uv sync --locked --no-dev --no-editable
 COPY --from=console /ui/dist /app/ui/dist
-CMD ["/app/.venv/bin/uvicorn", "inference_gateway.api.app:from_environment", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["/app/.venv/bin/uvicorn", "inference_gateway.api.inference.app:from_environment", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -15,7 +15,7 @@ An operator should be able to discover and run every supported operation through
 | `make key-revoke KEY_ID="$KEY_ID"` | `gateway keys revoke "$KEY_ID"` |
 | `uv run --locked gateway …` | `gateway …` in the activated environment |
 
-The [CLI](../../src/inference_gateway/cli.py) already provides accounts, keys, usage and the HTTPS console. The [project entry point](../../pyproject.toml) already installs the executable. Document one-time checkout setup with `uv sync --locked` and shell activation with `source .venv/bin/activate`. Keep `uv run --locked gateway …` supported without activation. System-wide installation is a separate packaging decision.
+The [CLI](../../src/inference_gateway/cli/main.py) already provides accounts, keys, usage and the HTTPS console. The [project entry point](../../pyproject.toml) already installs the executable. Document one-time checkout setup with `uv sync --locked` and shell activation with `source .venv/bin/activate`. Keep `uv run --locked gateway …` supported without activation. System-wide installation is a separate packaging decision.
 
 Keep `make console-local` and `make console-cert` as convenient private-development workflows. Keep macOS trust changes explicit with `make console-trust` and `make console-untrust`. Verify `make console` continues to require site-provided TLS files.
 
