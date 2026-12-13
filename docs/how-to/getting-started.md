@@ -5,7 +5,7 @@ Go from a fresh checkout to your first streamed answer on Apple Silicon. You can
 | Where | What you do |
 | --- | --- |
 | Terminal 1 | On a private Mac, run `make console-trust` once per certificate, then `make console-local`. |
-| Terminal 2 | Run `make start TARGET=apple` to download and deploy the model. |
+| Terminal 2 | Run `gateway start --target apple` to download and deploy the model. |
 | Browser | Sign in, create a service account and copy its API key. |
 | Same browser tab | Open **Chat**, connect with the API key and send a message. |
 
@@ -16,7 +16,7 @@ Go from a fresh checkout to your first streamed answer on Apple Silicon. You can
 - Use a logged-in Apple Silicon Mac with macOS 15 or later. Have Make, uv, Python 3.10+, Node.js 24, npm and OpenSSL available. Allow network access for the first dependency and model downloads.
 - Inference needs a separate [vLLM Metal 0.34.0 environment](https://github.com/vllm-project/vllm-metal/blob/v0.34.0/docs/installation.md). The launcher checks `VLLM_METAL_PYTHON`, then the Python beside `vllm` on your PATH, then `~/.venv-vllm-metal/bin/python`. None of these commands installs Metal. You can complete steps 1 and 3 without it by entering the planned public name manually.
 - For a small text example, this guide uses [Qwen/Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B/tree/main). Allow space for the weights and runtime. You can substitute another compatible checkpoint. Use **`local-chat`** as its public name throughout.
-- On Linux with NVIDIA, use a supported driver, NVIDIA Container Toolkit, Docker and Compose with GPU access. Replace the Apple command in step 2 with `make start TARGET=nvidia`.
+- On Linux with NVIDIA, use a supported driver, NVIDIA Container Toolkit, Docker and Compose with GPU access. Replace the Apple command in step 2 with `gateway start --target nvidia`.
 
 ## 1. Start the console
 
@@ -42,10 +42,12 @@ Select **Operator sign-in** or open **Create or manage API keys** in a new tab. 
 
 ## 2. Launch the model
 
-In **Terminal 2**, from the same checkout, run
+In **Terminal 2**, from the same checkout, install the locked environment once and activate the [operator CLI](use-the-cli.md).
 
 ```sh
-make start TARGET=apple
+uv sync --locked
+source .venv/bin/activate
+gateway start --target apple
 ```
 
 On an empty deployment, answer the prompts as follows.
@@ -129,6 +131,6 @@ This checks local bindings and gateway data recovery. For a customer host, also 
 
 ## Next time
 
-The account, key verifier, saved profile and cached weights persist. If the services are stopped, repeat the two Make commands above and accept **Start with saved settings**. Use the new operator credential printed at each console launch and reuse your saved API key until it expires or is revoked.
+The account, key verifier, saved profile and cached weights persist. If the services are stopped, repeat `make console-local` and, in a second activated terminal, `gateway start --target apple` and accept **Start with saved settings**. Use the new operator credential printed at each console launch and reuse your saved API key until it expires or is revoked.
 
 Ctrl-C in Terminal 1 stops management. To release the GPU, [stop the gateway and engine](stop-the-gateway.md). To use your model outside the browser, [connect a client](connect-a-client.md).

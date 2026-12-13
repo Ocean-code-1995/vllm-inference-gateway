@@ -6,6 +6,7 @@ Run commands from the repository root in Bash or Zsh. The examples use `local-ch
 
 | I want to… | Guide |
 | --- | --- |
+| Activate the environment and find commands | [Use the gateway CLI](use-the-cli.md) |
 | Verify access and recovery on a running Mac | [Apple Metal rehearsal](getting-started.md#verify-access-and-recovery-on-apple-metal) |
 | Install, operate and hand over a customer host | [Customer installation](customer-installation.md) |
 | Pick a checkpoint and public name | [Configure a model](configure-a-model.md) |

@@ -11,7 +11,11 @@ Install Make, uv, and Python 3.10 or later. Run the launcher on the machine that
 
 [Create a service account and issue a key](access.md#first-key) for the public model name before the first inference request. Startup initializes an empty access store if needed. Probes can succeed while all inference requests are denied. Export the one-time secret as `GATEWAY_API_KEY` for the streaming smoke client. Existing installations must [migrate file verifiers](access.md#upgrade-from-file-verifiers) before startup.
 
-Run `make start` to detect the local target. Use `make start TARGET=nvidia` or `make start TARGET=apple` to select it explicitly.
+## Operator commands
+
+[Activate the CLI](../../how-to/use-the-cli.md) and run `gateway start` to detect the local target. Use `gateway start --target nvidia` or `gateway start --target apple` to select it explicitly. The corresponding `make start TARGET=apple` shortcut calls the same launcher. Running `make` alone prints help.
+
+Use `gateway --root PATH COMMAND` from outside the installation. Relative file arguments resolve under that root. For scripts in a checkout, `uv run --locked gateway COMMAND` works without activating the environment. The installed command exits with 0 on success, 2 for invalid arguments and 1 for a failed startup or smoke check. Interrupting startup exits with 130. After readiness, Ctrl-C detaches from interactive logs and keeps the model running.
 
 On first use, the bundled profile has no model selected. Choose **Configure a model**, enter its Hugging Face ID and revision, and choose text or text-and-image inputs. A branch or tag is resolved to a commit before confirmation. The launcher supports flat safetensors repositories with standard tokenizer and processor assets. For gated checkpoints, authenticate with Hugging Face or supply `HF_TOKEN` to the launcher. Keep secrets out of YAML.
 
@@ -42,18 +46,18 @@ To keep client requests the same across Apple and NVIDIA, set `public-model-name
 Copy a working local profile to `model-profiles/<target>/production.yaml` and review it before committing. Then run:
 
 ```sh
-make start TARGET=nvidia PROFILE=production NON_INTERACTIVE=1
+gateway start --target nvidia --profile production --non-interactive
 ```
 
 For a longer model-loading deadline, use the same launcher directly:
 
 ```sh
-uv run --locked python scripts/start.py --target nvidia --profile production --non-interactive --timeout 1200
+gateway start --target nvidia --profile production --non-interactive --timeout 1200
 ```
 
 The service binds to loopback on port 8000 by default. Send `Authorization: Bearer <key>` to `/v1/models` for the served name and to `/v1/chat/completions` for generation. Use `/gateway/v1/models/<full-model-id>/capabilities` to check image input support. Limit probe routes `/healthz` and `/readyz` to infrastructure. For remote clients, terminate TLS at a reverse proxy in front of the loopback listener and forward only the authenticated routes. The start command prints the runtime log command. NVIDIA restarts use the selected configuration through Docker's restart policy. The Apple service runs in the current user's launchd session.
 
-Run `make smoke-stream` against the running server to discover its first advertised model and send a streamed chat request. The check prints the response and passes when it receives multiple content chunks and the final `[DONE]` event.
+Run `gateway smoke` against the running server to discover its first advertised model and send a streamed chat request. The check prints the response and passes when it receives multiple content chunks and the final `[DONE]` event.
 
 See the [gateway API reference](gateway-api.md#public-api-contract) for request examples, limits and error handling.
 
@@ -67,7 +71,7 @@ Run `make test` for launcher and repository tests. Hardware acceptance still req
 
 ## Follow live logs
 
-Interactive `make start` follows the last ten log lines and new output as the service becomes ready and while you use the console. On Apple, `[model]` marks native Metal output and `[gateway]` marks gateway output. On NVIDIA it follows the gateway and inference containers’ Docker logs. After readiness, press Ctrl-C to leave the log view and keep serving. Use `NON_INTERACTIVE=1` for a start that returns at readiness.
+Interactive `gateway start` follows the last ten log lines and new output as the service becomes ready and while you use the console. On Apple, `[model]` marks native Metal output and `[gateway]` marks gateway output. On NVIDIA it follows the gateway and inference containers’ Docker logs. After readiness, press Ctrl-C to leave the log view and keep serving. Use `NON_INTERACTIVE=1` for a start that returns at readiness.
 
 Match `chat_started` and `chat_finished` by request ID. The final outcome distinguishes a completed stream, a client disconnect and an upstream interruption even after HTTP 200. When available, the final record includes gateway time to first text and the engine’s output token count. Run `NO_COLOR=1 make start` for plain terminal output. Gateway events are stored as JSON without color codes.
 
@@ -95,6 +99,6 @@ GATEWAY_TIMEOUTS__READ=120
 GATEWAY_ADMISSION__CONCURRENT_CHATS=4
 ```
 
-Run `make start` again to apply changes. The launcher validates configuration before model lookup. Both runtimes receive an immutable snapshot of the effective policy. Editing files leaves the running gateway on its previous settings until relaunch. To recover, restore the previous policy and overrides and repeat startup.
+Run `gateway start` again to apply changes. The launcher validates configuration before model lookup. Both runtimes receive an immutable snapshot of the effective policy. Editing files leaves the running gateway on its previous settings until relaunch. To recover, restore the previous policy and overrides and repeat startup.
 
-Use the same port for `make smoke-stream` and `make console-dev`. The smoke client reads the port independently, so it can still test the running service while you correct a deployment draft. If the draft changes the port, specify the active one explicitly with `make smoke-stream GATEWAY_PORT=8000`.
+Use the same port for `gateway smoke` and `make console-dev`. The smoke client reads the port independently, so it can still test the running service while you correct a deployment draft. If the draft changes the port, specify the active one explicitly with `make smoke-stream GATEWAY_PORT=8000`.

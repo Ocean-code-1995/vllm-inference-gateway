@@ -1,33 +1,30 @@
-# Administrator CLI
+# Operator CLI
 
-The installed `gateway` command runs local administration tasks against an installation. Start at [main](main.py) to follow argument parsing and command dispatch.
+The [project script declaration](../../../pyproject.toml) installs `gateway`. Start at [main.py](main.py) to follow argument parsing, installation selection and dispatch.
 
 ## Responsibilities
 
-The CLI translates terminal arguments into typed account and key changes, prints reports, starts the HTTPS console and invokes offline recovery. The [project script declaration](../../../pyproject.toml) connects `gateway` to `inference_gateway.cli.main:main`.
+The CLI presents commands and translates arguments and failures into terminal output. The access, configuration and operations packages own the underlying policies. Help works before a model or credential exists.
 
 ## Architecture
 
-Local commands use the installation selected by `--root` and call Python functions directly. The console command starts a long-running listener. The other command groups can run independently of the browser UI.
+Each command module registers subcommands with argparse and binds handlers. The selected handler receives a resolved installation root. The [Make shortcuts](../../../make/README.md) invoke the installed CLI. The legacy scripts supply their checkout as the default root.
 
 ## File structure
 
-| Command group in [main.py](main.py) | Implementation |
+| Module | Commands and dependencies |
 | --- | --- |
-| `accounts`, `keys` | [Credential operations](../access/credentials.py) |
-| `usage` | [Usage reports](../access/usage.py) |
-| `audit` | [Access event history](../access/store.py) |
-| `backup`, `restore` | [Offline recovery](../operations/recovery.py) |
-| `console` | [HTTPS server](../api/management/app.py) |
+| [serving.py](serving.py) | `start` and `smoke` use [startup](../operations/startup.py) and the [stream check](../operations/smoke.py) |
+| [credentials.py](credentials.py) | `accounts` and `keys` call [credential operations](../access/credentials.py) |
+| [administration.py](administration.py) | `console` starts the [HTTPS server](../api/management/app.py), `usage` and `audit` read reports, `backup` and `restore` invoke [recovery](../operations/recovery.py) |
 
 ## Example flow
 
-1. `uv run gateway keys list` selects the installation and resolves its credential directory.
-2. [host_actor](../identity/sessions.py) identifies the local operating-system user.
-3. `manage` reads the inventory. The CLI selects the key records and prints JSON.
-
-To inspect available arguments without reading installation state, run `uv run gateway keys --help`.
+1. `gateway start --target apple` resolves CLI flags, environment, local settings and shared policy.
+2. The startup operation selects the runtime, confirms the profile and prepares the checkpoint.
+3. The serving coordinator checks readiness before promoting the profile.
+4. `gateway smoke` independently reads the loopback connection and tests streaming with an application key.
 
 ## Related documentation
 
-[Package overview](../README.md) · [Manage keys](../../../docs/how-to/manage-api-keys.md) · [Start the console](../../../docs/how-to/start-the-console.md)
+[Package overview](../README.md) · [Use the CLI](../../../docs/how-to/use-the-cli.md) · [Compatibility tests](../../../tests/test_operator_cli.py)

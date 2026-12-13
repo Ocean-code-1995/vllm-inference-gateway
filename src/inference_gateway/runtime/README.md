@@ -4,11 +4,11 @@
 
 ## Responsibilities
 
-Runtime adapters check prerequisites, start or reuse services and report process state. The [startup coordinator](../../../scripts/serving.py) follows startup through readiness. A running process can still be loading its model.
+Runtime adapters check prerequisites, start or reuse services and report process state. The [startup coordinator](../operations/serving.py) follows startup through readiness. A running process can still be loading its model.
 
 ## Architecture
 
-The [launcher](../../../scripts/start.py) combines [host settings](../config/README.md) with a validated [model profile](../profiles/README.md). Both adapters implement the same lifecycle contract. The [inference API](../api/inference/README.md) communicates with the engine after launch.
+The [launcher](../operations/startup.py) combines [host settings](../config/README.md) with a validated [model profile](../profiles/README.md). Both adapters implement the same lifecycle contract. The [inference API](../api/inference/README.md) communicates with the engine after launch.
 
 ## File structure
 

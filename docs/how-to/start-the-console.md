@@ -1,6 +1,6 @@
 # Start the operator console
 
-**To run a model on your Mac**, use `make start TARGET=apple`. That starts inference and serves Chat when the frontend is built. [Start the gateway](start-the-gateway.md) covers saved profiles.
+**To run a model on your Mac**, use [the CLI](use-the-cli.md) with `gateway start --target apple`. That starts inference and serves Chat when the frontend is built. [Start the gateway](start-the-gateway.md) covers saved profiles.
 
 **To manage API keys**, use the separate operator console below. It runs without a model or GPU. Both services can run at the same time.
 
@@ -49,7 +49,7 @@ Use the site's trusted certificate for the loopback IP and its matching private 
 
 | Task | Command |
 | --- | --- |
-| Start Apple inference and the gateway | `make start TARGET=apple` |
+| Start Apple inference and the gateway | `gateway start --target apple` |
 | Build Chat assets only, for example before the first Apple launch | `make console-build` |
 | Trust the local certificate on macOS | `make console-trust` |
 | Remove that certificate’s user trust settings on macOS | `make console-untrust` |

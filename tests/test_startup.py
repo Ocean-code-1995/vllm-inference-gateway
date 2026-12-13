@@ -4,7 +4,6 @@ import contextlib
 import hashlib
 import io
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import AbstractContextManager
@@ -12,14 +11,12 @@ from pathlib import Path
 from typing import TypeVar
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import serving
-import start
-
 from inference_gateway.access.credentials import manage
 from inference_gateway.access.grants import SCOPES, Account, Key
 from inference_gateway.config.gateway import LEGACY_POLICY
 from inference_gateway.config.launcher import LauncherSettings
+from inference_gateway.operations import serving
+from inference_gateway.operations import startup as start
 from inference_gateway.persistence import save_yaml
 from inference_gateway.profiles.loader import read_profile
 from inference_gateway.profiles.models import parse_profile
@@ -70,12 +67,8 @@ class StartupTests(unittest.TestCase):
         self.args = LauncherSettings(
             policy=LEGACY_POLICY, target="apple", profile=None, non_interactive=False, timeout=2
         )
-        for obj, key, value in [
-            (start, "ROOT", self.root),
-            (start, "STATE", self.root / ".gateway"),
-            (start.constants, "HF_HUB_CACHE", str(self.root / "cache")),
-        ]:
-            self.enter(patch.object(obj, key, value))
+        self.state = self.root / ".gateway"
+        self.enter(patch.object(start.constants, "HF_HUB_CACHE", str(self.root / "cache")))
         self.enter(patch.object(apple.AppleMetalRuntime, "start_api"))
         self.runtime = Mock(spec=Runtime)
         self.runtime.name = "apple"
@@ -105,11 +98,11 @@ class StartupTests(unittest.TestCase):
         """
         save_yaml(self.directory / "default.yaml", {"model": None})
         with patch("builtins.input", return_value="n"):
-            start.start(self.args)
+            start.start(self.root, self.args)
         self.assertIn("No model is configured", self.output.getvalue())
         self.args = self.args.model_copy(update={"non_interactive": True})
         with self.assertRaisesRegex(ValueError, "make start TARGET=apple"):
-            start.start(self.args)
+            start.start(self.root, self.args)
         self.assertFalse((self.directory / "local.yaml").exists())
         self.runtime.preflight.assert_not_called()
 
@@ -121,10 +114,10 @@ class StartupTests(unittest.TestCase):
         """
         self.args = self.args.model_copy(update={"profile": "typo"})
         with self.assertRaises(FileNotFoundError):
-            start.start(self.args)
+            start.start(self.root, self.args)
         self.args = self.args.model_copy(update={"profile": "../unowned"})
         with self.assertRaises(ValueError):
-            start.start(self.args)
+            start.start(self.root, self.args)
         (self.directory / "local.yaml").write_text("[]")
         with self.assertRaisesRegex(ValueError, "local.yaml"):
             read_profile(self.directory, None)
@@ -135,22 +128,24 @@ class StartupTests(unittest.TestCase):
         Returns:
             None after verifying the access store and the deployment handoff.
         """
-        state=self.root/"empty"
-        (self.directory/"site.yaml").write_text(json.dumps(self.settings))
+        empty = self.root / "empty"
+        state = empty / ".gateway"
+        directory = empty / "model-profiles/apple"
+        directory.mkdir(parents=True)
+        (directory/"site.yaml").write_text(json.dumps(self.settings))
         checkpoint=self.root/"cache"/"snapshot"
         checkpoint.mkdir(parents=True)
         for name in ("config.json","weights.safetensors"):
             (checkpoint/name).write_bytes(b"{}")
         args=self.args.model_copy(update={"profile":"site","non_interactive":True})
         with (
-            patch.object(start,"STATE",state),
             patch.dict("os.environ",GATEWAY_OFFLINE="1",HF_HUB_OFFLINE="1"),
             patch.object(start,"preview") as preview,
             patch.object(start,"snapshot",return_value=str(checkpoint)) as snapshot,
         ):
             with self.assertRaisesRegex(ValueError,"Profile changed"):
-                start.start(args,"f"*64)
-            start.start(args)
+                start.start(empty, args, "f" * 64)
+            start.start(empty, args)
             preview.assert_not_called()
             self.assertTrue(snapshot.call_args.kwargs["local_files_only"])
             self.deploy.assert_called_once()
@@ -175,7 +170,7 @@ class StartupTests(unittest.TestCase):
             ),
             patch.object(start, "snapshot", return_value=str(checkpoint)) as download,
         ):
-            start.start(self.args)
+            start.start(self.root, self.args)
             download.assert_called_once()
         self.assertEqual(read_profile(self.directory, None)[1], self.settings)
         self.args = self.args.model_copy(update={"non_interactive": True})
@@ -185,7 +180,7 @@ class StartupTests(unittest.TestCase):
             ) as lookup,
             patch.object(start, "snapshot") as download,
         ):
-            start.start(self.args)
+            start.start(self.root, self.args)
             download.assert_not_called()
             self.assertTrue(
                 all(call.kwargs["local_files_only"] for call in lookup.call_args_list)
@@ -210,7 +205,7 @@ class StartupTests(unittest.TestCase):
             ),
             patch("builtins.input", side_effect=["e", "q"]),
         ):
-            start.start(self.args)
+            start.start(self.root, self.args)
         self.assertEqual(read_profile(self.directory, None)[1], self.settings)
         self.runtime.preflight.assert_not_called()
 
@@ -280,7 +275,7 @@ class StartupTests(unittest.TestCase):
         self.runtime.status.return_value = "exited"
         with self.assertRaisesRegex(RuntimeError, "test logs"):
             serving.deploy(
-                self.runtime, self.profile, self.root, self.root, 1, start.STATE
+                self.runtime, self.profile, self.root, self.root, 1, self.state
             )
         self.runtime.status.return_value = "starting"
         with (
@@ -289,9 +284,9 @@ class StartupTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "timed out"),
         ):
             serving.deploy(
-                self.runtime, self.profile, self.root, self.root, 1, start.STATE
+                self.runtime, self.profile, self.root, self.root, 1, self.state
             )
-        self.assertFalse((start.STATE / "apple/last-good.yaml").exists())
+        self.assertFalse((self.state / "apple/last-good.yaml").exists())
 
     def test_terminal_labels_follow_tail_source_switches(self) -> None:
         """Check model and gateway prefixes through repeated tail header switches.
@@ -317,7 +312,7 @@ class StartupTests(unittest.TestCase):
         self.runtime.status.return_value = "running"
         with contextlib.ExitStack() as session, patch.object(serving, "ready", return_value=True):
             follower = serving.deploy(
-                self.runtime, self.profile, self.root, self.root, 2, start.STATE, session
+                self.runtime, self.profile, self.root, self.root, 2, self.state, session
             )
             assert follower is not None
             self.assertIsNone(follower.poll())
@@ -335,10 +330,10 @@ class StartupTests(unittest.TestCase):
             patch.object(serving, "ready", side_effect=[False, True]) as probe,
         ):
             serving.deploy(
-                self.runtime, self.profile, self.root, self.root, 5, start.STATE
+                self.runtime, self.profile, self.root, self.root, 5, self.state
             )
         self.assertEqual(probe.call_count, 2)
-        self.assertTrue((start.STATE / "apple/last-good.yaml").is_file())
+        self.assertTrue((self.state / "apple/last-good.yaml").is_file())
 
     def test_same_public_name_for_target_specific_checkpoints(self) -> None:
         """Keep separate checkpoint paths and expose one model name on both targets.
@@ -405,7 +400,7 @@ class StartupTests(unittest.TestCase):
             command = run.call_args.args[0]
             job = Path(command[-1])
             self.assertEqual(command[:2], ["launchctl", "bootstrap"])
-            self.assertEqual(job.parent.parent, start.STATE / "apple")
+            self.assertEqual(job.parent.parent, self.state / "apple")
         with (
             patch.object(
                 apple, "apple_loaded", return_value=f"path = {job}\nstate = running"
@@ -513,9 +508,9 @@ class StartupTests(unittest.TestCase):
                     self.root,
                     self.root,
                     1,
-                    start.STATE,
+                    self.state,
                 )
-        directory = start.STATE / "apple"
+        directory = self.state / "apple"
         self.assertEqual(read_profile(directory, "previous")[1], self.settings)
         self.assertEqual(read_profile(directory, "last-good")[1]["max-model-len"], 512)
 
@@ -559,7 +554,7 @@ class StartupTests(unittest.TestCase):
                     digest = hashlib.sha256(
                         json.dumps(expected, sort_keys=True).encode()
                     ).hexdigest()
-                deployment = start.STATE / target / digest
+                deployment = self.state / target / digest
                 self.assertEqual(read_profile(deployment, "serve")[1], expected)
 
     def test_invalid_profiles_stop_before_cache_lookup(self) -> None:
@@ -597,7 +592,7 @@ class StartupTests(unittest.TestCase):
                     patch.object(start, "preview") as preview,
                     self.assertRaises(ValueError) as error,
                 ):
-                    start.start(self.args)
+                    start.start(self.root, self.args)
                 self.assertIn(str(directory / "local.yaml"), str(error.exception))
                 self.assertIn(key, str(error.exception))
                 preview.assert_not_called()

@@ -1,17 +1,19 @@
 # Manage API keys
 
+[Activate the operator CLI](use-the-cli.md) before running `gateway` commands.
+
 Run these commands on the deployment host. You can also expand a key under **API Keys** in the [operator console](start-the-console.md) to edit, rotate or revoke it. The model may be offline.
 
 ## Find a key
 
 ```sh
-uv run --locked gateway keys list
+gateway keys list
 ```
 
 Set `KEY_ID` to the public `id` of the intended credential. Check its owner and model before making a change.
 
 ```sh
-uv run --locked gateway keys inspect "$KEY_ID"
+gateway keys inspect "$KEY_ID"
 ```
 
 ## Rotate a key
@@ -20,8 +22,8 @@ Keep the old key active until the replacement works. Run this with the gateway o
 
 ```sh
 set +x
-NEW_KEY="$(uv run --locked gateway keys rotate "$KEY_ID")" &&
-  GATEWAY_API_KEY="$NEW_KEY" make smoke-stream
+NEW_KEY="$(gateway keys rotate "$KEY_ID")" &&
+  GATEWAY_API_KEY="$NEW_KEY" gateway smoke
 ```
 
 After **PASS**, store the new secret, update the application and verify a real request. If the test fails, keep the old key and investigate. Rotation alone does not revoke it.
@@ -33,8 +35,8 @@ In **API Keys**, expand the key, check its ID and choose **Revoke key**. Confirm
 To revoke from the CLI, confirm `KEY_ID` still refers to the old key. This action cannot be undone.
 
 ```sh
-make key-revoke KEY_ID="$KEY_ID"
-uv run --locked gateway keys inspect "$KEY_ID"
+gateway keys revoke "$KEY_ID"
+gateway keys inspect "$KEY_ID"
 ```
 
 The `revoked` field should contain a timestamp. Future requests with that key receive 401. Existing streams may finish. With no usable keys, startup still succeeds and inference stays blocked.
@@ -44,7 +46,7 @@ The `revoked` field should contain a timestamp. Future requests with that key re
 Pause traffic, stop the old deployment and back up the private state directory. Create the [destination account](create-an-api-key.md#use-the-cli) without issuing a new key. Set `KEY_ID` to the legacy filename under `.gateway/keys/`, the portion between `gw_` and the first period.
 
 ```sh
-uv run --locked gateway keys migrate "$KEY_ID" --account documents \
+gateway keys migrate "$KEY_ID" --account documents \
   --name legacy --days 30 --model local-chat \
   --scope models:read --scope inference:generate
 ```

@@ -2,7 +2,7 @@
 
 [Create a key](../../how-to/create-an-api-key.md) · [Manage keys](../../how-to/manage-api-keys.md) · [Open the console](../../how-to/start-the-console.md) · [Monitor usage](../../how-to/monitor-usage.md)
 
-Run the following commands at the repository root as the operator who owns the deployment. Keep one gateway worker per store. The host account controls provisioning. In local mode the operator console grants its signed-in user management authority for this installation. See [customer operators](#customer-operators) for named access. Do not share that credential with application users.
+[Activate the operator CLI](../../how-to/use-the-cli.md). Run the following commands at the repository root as the operator who owns the deployment. Keep one gateway worker per store. The host account controls provisioning. In local mode the operator console grants its signed-in user management authority for this installation. See [customer operators](#customer-operators) for named access. Do not share that credential with application users.
 
 Use the [Apple Metal rehearsal](../../how-to/getting-started.md#verify-access-and-recovery-on-apple-metal) to check disposable grants and recovery. The gateway authorizes callers by key. Restrict connectivity separately. On a shared network, route permitted services through an internal HTTPS proxy and keep the engine and management endpoints off the application network.
 
@@ -15,17 +15,17 @@ See [how a service account limits its keys](customer-workflow.md#how-a-service-a
 Choose the public model name you intend to deploy. Without a configured alias, use the exact checkpoint repository ID. The example uses `local-chat`. Grant only what the application needs. Chat uses discovery, counting and generation.
 
 ```sh
-uv run --locked gateway accounts create documents --owner platform \
+gateway accounts create documents --owner platform \
   --scope models:read --scope inference:generate --scope inference:tokenize \
   --model local-chat --rpm 30 --concurrent 2 --daily 100000
 
-GATEWAY_API_KEY="$(uv run --locked gateway keys issue --account documents \
+GATEWAY_API_KEY="$(gateway keys issue --account documents \
   --name playground --days 90 --model local-chat \
   --scope models:read --scope inference:generate --scope inference:tokenize)"
 export GATEWAY_API_KEY
 ```
 
-Save the value once using an approved secret store. Keep shell tracing off. Run `make start` with that alias and `make smoke-stream` to exercise the selected gateway. If a service account already exists, `make -s key-issue` prompts for fields interactively. Use the explicit flags above for automation. No GPU is needed to provision a credential.
+Save the value once using an approved secret store. Keep shell tracing off. Run `gateway start` with that alias and `gateway smoke` to exercise the selected gateway. If a service account already exists, `make -s key-issue` prompts for fields interactively. Use the explicit flags above for automation. No GPU is needed to provision a credential.
 
 Each key has one owner account. Access requires a valid key and active account, an allowed alias and the requested action on both grants. Account changes apply to future requests. Check alias mappings before deploying a different checkpoint under a previously authorized name. Permissions follow the name across deployments.
 
@@ -36,7 +36,7 @@ On a private development machine, run `make console-local` to prepare a loopback
 For a managed host, use `make console` with `CONSOLE_CERT` and `CONSOLE_PRIVATE_KEY` pointing to the site's trusted certificate for the loopback IP and matching private key. Keep these files outside the checkout. Both Make launch targets accept `CONSOLE_PORT` and run interactively. To invoke the underlying CLI directly after `make console-build`, run
 
 ```sh
-uv run --locked gateway console --cert "$CONSOLE_CERT" --key "$CONSOLE_PRIVATE_KEY"
+gateway console --cert "$CONSOLE_CERT" --key "$CONSOLE_PRIVATE_KEY"
 ```
 
 Open [the local console](https://127.0.0.1:8443/console/). Use **Operator sign-in** with the credential displayed in the controlling terminal. The operator session expires after 30 minutes. Sign out to invalidate a session. Stop and restart the management server to replace its launch credential and invalidate every session. Use `--port` for another free local port, distinct from the inference port and Apple's 8001. Keep management local.
@@ -81,22 +81,20 @@ The administrator enters the exact OIDC `sub` for this provider and client, whic
 ## Change and revoke
 
 ```sh
-uv run --locked gateway accounts list
-uv run --locked gateway keys list
-uv run --locked gateway keys inspect "$KEY_ID"
-uv run --locked gateway keys rotate "$KEY_ID"
-make key-revoke KEY_ID="$KEY_ID"
-uv run --locked gateway usage
+gateway accounts list
+gateway keys list
+gateway keys inspect "$KEY_ID"
+gateway usage
 ```
 
-Rotation emits a new secret once and leaves the original active until explicit revocation. The public ID is between `gw_` and the first period. `accounts update` replaces the full account configuration, including optional limits. `keys edit` replaces grants and name, retaining the original expiration. Use `--help` for required fields. `accounts disable documents` blocks every key on the account and has no undo command. Revocation blocks subsequent requests. The console hides revoked records by default. Choose **Revoked** or **All statuses** to review them. To terminate existing streams during an incident, stop the serving processes using the [shutdown procedure](startup.md#recover-or-stop). An empty store permits startup and denies inference.
+Account and key listings, key inspection and usage accept `--json` and preserve the default JSON arrays. Audit exports JSON lines. Follow [key rotation and revocation](../../how-to/manage-api-keys.md#rotate-a-key) for the safe sequence. Rotation emits a new secret once and leaves the original active until explicit revocation. The public ID is between `gw_` and the first period. `accounts update` replaces the full account configuration, including optional limits. `keys edit` replaces grants and name, retaining the original expiration. Use `--help` for required fields. `accounts disable documents` blocks every key on the account and has no undo command. Revocation blocks subsequent requests. The console hides revoked records by default. Choose **Revoked** or **All statuses** to review them. To terminate existing streams during an incident, stop the serving processes using the [shutdown procedure](startup.md#recover-or-stop). An empty store permits startup and denies inference.
 
 ## Upgrade from file verifiers
 
 Pause traffic and stop old writers and serving processes. Back up the entire private state directory with restricted permissions. Create the required accounts. For each old public key ID, run a dry run with explicit grants and then repeat with `--apply`.
 
 ```sh
-uv run --locked gateway keys migrate "$KEY_ID" --account documents \
+gateway keys migrate "$KEY_ID" --account documents \
   --name legacy --days 30 --model local-chat \
   --scope models:read --scope inference:generate
 ```

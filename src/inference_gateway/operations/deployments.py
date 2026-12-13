@@ -130,7 +130,9 @@ class Deployments:
         try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
-                "scripts/start.py",
+                "-m",
+                "inference_gateway.cli.main",
+                "start",
                 "--target",
                 target,
                 "--profile",
