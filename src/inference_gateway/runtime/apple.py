@@ -29,8 +29,9 @@ def gateway_revision(package: Path, console_available: bool) -> str:
     Returns:
         Short digest used to identify the gateway launchd job configuration.
     """
-    sources = sorted((package / "api").rglob("*.py"))
-    sources.extend(sorted((package / "config").rglob("*.py")))
+    sources = [package / "api/__init__.py"]
+    for folder in ("api/inference", "access", "config", "profiles"):
+        sources.extend(sorted((package / folder).rglob("*.py")))
     sources.extend(package / "observability" / name for name in ("__init__.py", "events.py"))
     revision = hashlib.sha256()
     for source in sources:
@@ -265,7 +266,7 @@ class AppleMetalRuntime:
                         sys.executable,
                         "-m",
                         "uvicorn",
-                        "inference_gateway.api.app:from_environment",
+                        "inference_gateway.api.inference.app:from_environment",
                         "--factory",
                         "--host",
                         "127.0.0.1",

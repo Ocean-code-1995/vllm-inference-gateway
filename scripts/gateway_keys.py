@@ -2,7 +2,7 @@
 
 import sys
 from pathlib import Path
-from inference_gateway.cli import main
+from inference_gateway.cli.main import main
 
 if __name__ == "__main__":
     sys.argv.insert(1, "keys")

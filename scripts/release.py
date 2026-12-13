@@ -103,7 +103,7 @@ def offline(root: Path, version: str, profile: Path) -> None:
     import yaml
     from huggingface_hub import constants
 
-    from inference_gateway.checkpoints import snapshot
+    from inference_gateway.runtime.checkpoints import snapshot
     from inference_gateway.config.yaml_loader import read_mapping
     from inference_gateway.profiles.models import parse_profile
 
@@ -113,7 +113,7 @@ def offline(root: Path, version: str, profile: Path) -> None:
         root / "hub" / source.parent.parent.name / "snapshots" / model.revision
     )
     destination.mkdir(parents=True)
-    from inference_gateway.checkpoints import EXCLUDE, PATTERNS
+    from inference_gateway.runtime.checkpoints import EXCLUDE, PATTERNS
 
     for item in source.iterdir():
         if (

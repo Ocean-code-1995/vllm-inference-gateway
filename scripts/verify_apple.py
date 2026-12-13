@@ -12,15 +12,15 @@ from pathlib import Path
 import httpx
 import yaml
 
-from inference_gateway.access_store import audit_events, check_store
-from inference_gateway.api.app import create_app
-from inference_gateway.api.usage import report
-from inference_gateway.collections import Invitation, collect, digest, invite
+from inference_gateway.access.credentials import manage
+from inference_gateway.access.grants import SCOPES, Account, Key
+from inference_gateway.access.invitations import Invitation, collect, digest, invite
+from inference_gateway.access.store import audit_events, check_store
+from inference_gateway.access.usage import report
+from inference_gateway.api.inference.app import create_app
 from inference_gateway.config.loader import load_connection, load_settings
-from inference_gateway.credentials import manage
-from inference_gateway.grants import SCOPES, Account, Key
+from inference_gateway.operations.recovery import snapshot_state
 from inference_gateway.profiles.models import ModelServingProfile, parse_profile
-from inference_gateway.recovery import snapshot_state
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = "/v1/models"

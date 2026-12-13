@@ -16,15 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import serving
 import start
 
-from inference_gateway import checkpoints
+from inference_gateway.access.credentials import manage
+from inference_gateway.access.grants import SCOPES, Account, Key
 from inference_gateway.config.gateway import LEGACY_POLICY
 from inference_gateway.config.launcher import LauncherSettings
-from inference_gateway.credentials import manage
-from inference_gateway.grants import SCOPES, Account, Key
 from inference_gateway.persistence import save_yaml
 from inference_gateway.profiles.loader import read_profile
 from inference_gateway.profiles.models import parse_profile
-from inference_gateway.runtime import apple, nvidia, select_runtime
+from inference_gateway.runtime import apple, checkpoints, nvidia, select_runtime
 from inference_gateway.runtime.contract import Runtime, Service, engine_config
 
 Resource = TypeVar("Resource")
@@ -359,14 +358,15 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(cfg["served-model-name"], ["chat-model"])
             self.assertEqual(profile.yaml_settings(), settings)
 
-    def test_gateway_revision_tracks_writer_and_ignores_terminal(self) -> None:
-        """Check which observability changes require gateway replacement.
+    def test_gateway_revision_tracks_inference_dependencies(self) -> None:
+        """Check which package changes require gateway replacement.
 
         Returns:
-            None once terminal and writer changes have distinct restart behavior.
+            None after checking inference dependencies and unrelated operator files.
         """
         package = self.root / "package"
-        (package / "api").mkdir(parents=True)
+        (package / "api/management").mkdir(parents=True)
+        (package / "api/__init__.py").touch()
         obs = package / "observability"
         obs.mkdir()
         (obs / "__init__.py").touch()
@@ -374,8 +374,16 @@ class StartupTests(unittest.TestCase):
         writer.write_text("version = 1")
         original = apple.gateway_revision(package, False)
         (obs / "terminal.py").write_text("color = True")
+        (package / "api/management/app.py").touch()
         self.assertEqual(apple.gateway_revision(package, False), original)
         self.assertNotEqual(apple.gateway_revision(package, True), original)
+        for folder in ("api/inference", "access", "profiles", "config"):
+            with self.subTest(folder=folder):
+                (package / folder).mkdir()
+                source = package / folder / "module.py"
+                source.touch()
+                self.assertNotEqual(apple.gateway_revision(package, False), original)
+                source.unlink()
         writer.write_text("version = 2")
         self.assertNotEqual(apple.gateway_revision(package, False), original)
 

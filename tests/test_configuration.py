@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from inference_gateway.api.app import from_environment
+from inference_gateway.api.inference.app import from_environment
 from inference_gateway.config.gateway import (
     GatewayPolicy,
     GatewaySettings,
@@ -226,7 +226,7 @@ class ConfigurationTests(unittest.TestCase):
         )
         for path, expected in [(legacy, 90), (previous, 72), (updated, 123)]:
             os.environ["GATEWAY_CONFIG"] = str(path)
-            with patch("inference_gateway.api.app.create_app") as create:
+            with patch("inference_gateway.api.inference.app.create_app") as create:
                 from_environment()
                 self.assertEqual(create.call_args.kwargs["timeouts"].read, expected)
                 self.assertEqual(create.call_args.args[2].timeout.read, expected)

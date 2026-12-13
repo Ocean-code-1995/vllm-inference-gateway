@@ -1,0 +1,1 @@
+"""Recipient-only credential collection."""
